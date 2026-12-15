@@ -60,6 +60,7 @@ data class AnnualReport(
     val earlyBirdCount: Int = 0,
     /** 本年出现过的分类数（含未知分类）。 */
     val categoryCount: Int = 0,
+    val recurring: RecurringActivity? = null,
 ) {
     val hasData: Boolean get() = totalMillis > 0L
 
@@ -117,6 +118,9 @@ data class NotableEvent(
     val endAt: Long,
     val durationMillis: Long,
 )
+
+/** 按真实开始日去重，避免一次跨夜活动被描述成两次。 */
+data class RecurringActivity(val path: String, val days: List<LocalDate>)
 
 /** 单日用时。 */
 data class DayUsage(

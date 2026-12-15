@@ -1,7 +1,8 @@
 package io.github.huig7.shi.ui.annual
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,10 @@ import kotlin.math.roundToInt
 internal enum class AnnualReportPage {
     COVER,
     TOTAL,
+    POCKET,
+    RETURN,
+    MOMENTS,
+    SENSE,
     PERSONA,
     CATEGORIES,
     MONTHS,
@@ -37,6 +42,7 @@ internal enum class AnnualReportPage {
     SUPERLATIVES,
     SEASONS,
     COMPARISON,
+    WISH,
     SHARE,
 }
 
@@ -52,7 +58,7 @@ internal fun AnnualPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollState = rememberScrollState()
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         if (watermark != null) {
             Text(
                 text = watermark,
@@ -69,7 +75,8 @@ internal fun AnnualPage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (centered) Modifier else Modifier.verticalScroll(scrollState))
+                .verticalScroll(scrollState)
+                .heightIn(min = maxHeight)
                 .padding(horizontal = 28.dp, vertical = 18.dp),
             verticalArrangement = if (centered) Arrangement.Center else Arrangement.Top,
             horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -83,7 +90,7 @@ internal fun AnnualCoverPage(report: AnnualReport) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     AnnualPage(centered = true) {
         Text(
-            text = "時 · 年度报告",
+            text = "我的年度时间账单",
             fontSize = 11.sp,
             letterSpacing = 3.sp,
             color = MaterialTheme.colorScheme.primary,
@@ -97,9 +104,17 @@ internal fun AnnualCoverPage(report: AnnualReport) {
             lineHeight = 66.sp,
             color = MaterialTheme.colorScheme.onSurface,
         )
+        val hours = if (report.isPartial) report.elapsedMillis / 3600000L
+            else java.time.Year.of(report.year).length() * 24L
+        Text(
+            if (report.isPartial) "今年已过去 $hours 个整小时" else "这一年，你收到了 $hours 小时",
+            style = MaterialTheme.typography.bodyMedium,
+            color = muted,
+        )
+        AnnualMemory(report)
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "你把 ${DateTimeFormat.durationText(report.totalMillis)}，留在了这一年。",
+            text = "这一年，你记下了 ${DateTimeFormat.durationText(report.totalMillis)}。",
             fontSize = 18.sp,
             lineHeight = 28.sp,
             textAlign = TextAlign.Center,
@@ -246,7 +261,7 @@ internal fun AnnualCategoriesPage(report: AnnualReport) {
         }
         if (report.roots.size > 5) {
             Text(
-                text = "还有 ${report.roots.size - 5} 个分类没挤进前五。",
+                text = "还有 ${report.roots.size - 5} 个分类。",
                 fontSize = 12.sp,
                 color = muted,
             )
@@ -270,7 +285,7 @@ internal fun AnnualMonthsPage(report: AnnualReport) {
         report.busiestMonth?.let { month ->
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "最忙的是 $month 月，记录了 ${DateTimeFormat.durationText(report.months[month - 1])}。",
+                text = "记录用时最多的是 $month 月，记录了 ${DateTimeFormat.durationText(report.months[month - 1])}。",
                 fontSize = 13.sp,
                 color = muted,
             )

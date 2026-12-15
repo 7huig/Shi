@@ -42,6 +42,8 @@ internal object BackupStream {
         val categories = mutableListOf<ExportedCategory>()
         val events = mutableListOf<ExportedEvent>()
         val plans = mutableListOf<ExportedCategoryPlan>()
+        val guesses = mutableListOf<io.github.huig7.shi.domain.model.TimeGuess>()
+        val wishes = mutableListOf<io.github.huig7.shi.domain.model.YearWish>()
         val fields = hashSetOf<String>()
         var exported = 0L
         input.beginObject()
@@ -54,6 +56,8 @@ internal object BackupStream {
                     "exportedAt" -> exported = input.nextLong()
                     "categories" -> input.items { categories += it.toCategory() }
                     "events" -> input.items { events += it.toEvent() }
+                    "guesses" -> input.items { guesses += it.toGuess() }
+                    "wishes" -> input.items { wishes += it.toWish() }
                     "plans" -> input.items { plans += it.toPlan() }
                     else -> input.skipValue()
                 }
@@ -63,7 +67,7 @@ internal object BackupStream {
         require(input.peek() == JsonToken.END_DOCUMENT && fields.containsAll(listOf("schema", "categories", "events"))) {
             "备份不完整"
         }
-        LedgerSnapshot(exported, categories, events, plans).also(::validateSnapshot)
+        LedgerSnapshot(exported, categories, events, plans, guesses, wishes).also(::validateSnapshot)
     }
 
     private fun JsonReader.items(block: (JSONObject) -> Unit) {

@@ -122,7 +122,7 @@ class TransferJsonTest {
     fun `缺失或越界 schema 拒绝`() {
         assertInvalid("""{"categories":[],"events":[]}""")
         assertInvalid("""{"schema":0,"categories":[],"events":[]}""")
-        assertInvalid("""{"schema":7,"categories":[],"events":[]}""")
+        assertInvalid("""{"schema":8,"categories":[],"events":[]}""")
         assertInvalid("""{"schema":null,"categories":[],"events":[]}""")
     }
 
@@ -249,12 +249,12 @@ class TransferJsonTest {
     }
 
     @Test
-    fun `schema 1 编码输出升级为 schema 6`() {
+    fun `schema 1 编码输出升级为 schema 7`() {
         val decoded = TransferJson.decode(
             """{"schema":1,"categories":[],"events":[{"startAt":100,"endAt":200,"categoryId":1}]}""",
         )
         val reEncoded = org.json.JSONObject(TransferJson.encode(decoded))
-        assertEquals(6, reEncoded.getInt("schema"))
+        assertEquals(7, reEncoded.getInt("schema"))
     }
 
     @Test

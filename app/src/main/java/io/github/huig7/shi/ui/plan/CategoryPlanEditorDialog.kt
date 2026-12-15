@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.huig7.shi.ui.record.TimePickerDialog
 import java.time.LocalTime
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.huig7.shi.util.DateTimeFormat
 
 /** 单个分类的计划编辑弹窗：五项配置都单独开关，互不影响。 */
 @Composable
@@ -91,13 +94,25 @@ internal fun CategoryPlanEditorDialog(
                     checked = editor.goalEnabled,
                     onCheckedChange = viewModel::setGoalEnabled,
                 )
+                val reference = if (editor.goalEnabled || editor.intervalEnabled) {
+                    remember(editor.categoryId) {
+                        viewModel.reference(editor.categoryId)
+                    }.collectAsStateWithLifecycle(null).value
+                } else null
                 if (editor.goalEnabled) {
+                    reference?.dailyMillis?.let { millis ->
+                        val minutes = historyMinutes(millis)
+                        HistoryHint("近四周记录了 ${reference.days} 天，平均每天 " +
+                            DateTimeFormat.durationText(millis), minutes in GOAL_MINUTES) {
+                            viewModel.setGoalMinutes(minutes.toString())
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(false, true).forEach { limit ->
                             FilterChip(
                                 selected = editor.dailyLimit == limit,
                                 onClick = { viewModel.setDailyLimit(limit) },
-                                label = { Text(if (limit) "上限" else "下限") },
+                                label = { Text(if (limit) "至多" else "至少") },
                             )
                         }
                     }
@@ -110,12 +125,12 @@ internal fun CategoryPlanEditorDialog(
                         modifier = Modifier.width(140.dp),
                     )
                     Text(
-                        if (editor.dailyLimit) "超过后每天提醒一次，不占用分配额度" else "子分类的投入也计入父分类",
+                        if (editor.dailyLimit) "超过后每天提醒一次，不计入已规划时长" else "包含子分类的用时",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(vertical = 6.dp),
                     )
                 }
-                if (editor.allocation.isNotEmpty()) {
+                if (editor.goalEnabled && editor.allocation.isNotEmpty()) {
                     Text(editor.allocation, style = MaterialTheme.typography.bodySmall)
                 }
                 editor.budgetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -125,7 +140,7 @@ internal fun CategoryPlanEditorDialog(
                 )
 
                 PlanToggleRow(
-                    title = "固定时间",
+                    title = "定时提醒",
                     checked = editor.fixedEnabled,
                     onCheckedChange = viewModel::setFixedEnabled,
                 )
@@ -160,11 +175,18 @@ internal fun CategoryPlanEditorDialog(
                 )
 
                 PlanToggleRow(
-                    title = "间隔待办",
+                    title = "间隔提醒",
                     checked = editor.intervalEnabled,
                     onCheckedChange = viewModel::setIntervalEnabled,
                 )
                 if (editor.intervalEnabled) {
+                    reference?.intervalMillis?.let { millis ->
+                        val minutes = historyMinutes(millis)
+                        HistoryHint("近四周记录了 ${reference.occurrences} 次，平均间隔 " +
+                            intervalText(millis), minutes in REMINDER_MINUTES) {
+                            viewModel.applyInterval(minutes)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IntervalUnit.entries.forEach { unit ->
                             FilterChip(
@@ -177,7 +199,7 @@ internal fun CategoryPlanEditorDialog(
                     OutlinedTextField(
                         value = editor.intervalValue,
                         onValueChange = viewModel::setIntervalValue,
-                        label = { Text("每隔（${editor.intervalUnit.label}）") },
+                        label = { Text("间隔（${editor.intervalUnit.label}）") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
@@ -185,19 +207,19 @@ internal fun CategoryPlanEditorDialog(
                     OutlinedTextField(
                         value = editor.intervalLabel,
                         onValueChange = viewModel::setIntervalLabel,
-                        label = { Text("待办名称（默认分类名）") },
+                        label = { Text("提醒名称（默认分类名）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 PlanToggleRow(
-                    title = "间隔未办",
+                    title = "显示间隔",
                     checked = editor.showElapsed,
                     onCheckedChange = viewModel::setShowElapsed,
                 )
                 if (editor.showElapsed) {
-                    Text("显示距上次结束过了多久，不催办", style = MaterialTheme.typography.bodySmall)
+                    Text("显示距上次结束的时间，不发送提醒", style = MaterialTheme.typography.bodySmall)
                 }
                 editor.error?.let { message ->
                     Text(
@@ -264,7 +286,7 @@ private fun FixedTimeRow(
             OutlinedTextField(
                 value = fixed.label,
                 onValueChange = onLabelChange,
-                label = { Text("事项名称") },
+                label = { Text("提醒名称") },
                 placeholder = { Text(categoryName, fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
@@ -279,7 +301,7 @@ private fun FixedTimeRow(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "提前提示",
+                text = "提前提醒",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -354,4 +376,22 @@ private fun PlanToggleRow(
         Spacer(Modifier.width(8.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
+}
+
+@Composable
+private fun HistoryHint(text: String, canApply: Boolean, apply: () -> Unit) {
+    val modifier = if (canApply) Modifier.clickable(onClickLabel = "填入平均值", onClick = apply) else Modifier
+    Row(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (canApply) Text("填入", modifier = Modifier.padding(start = 10.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+private fun intervalText(millis: Long): String {
+    val minutes = historyMinutes(millis)
+    if (minutes < 1440) return DateTimeFormat.durationText(minutes * 60_000L)
+    val rest = minutes % 1440
+    return "${minutes / 1440} 天" + if (rest == 0) "" else " " + DateTimeFormat.durationText(rest * 60_000L)
 }

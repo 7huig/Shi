@@ -48,7 +48,7 @@ data class StatisticsUiState(
     val summary: StatsSummary? = null,
     /** 下钻路径（自根分类到当前聚焦分类）；空表示根层。 */
     val focusPath: List<StatisticsCrumb> = emptyList(),
-    /** 只包含用户在「目标与提醒」里显式开启热力图的分类。 */
+    /** 只包含用户在「分类计划」里显式开启热力图的分类。 */
     val heatmaps: List<CategoryHeatmap> = emptyList(),
 )
 

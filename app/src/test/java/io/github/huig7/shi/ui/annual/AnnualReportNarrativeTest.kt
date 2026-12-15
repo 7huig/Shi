@@ -1,6 +1,5 @@
 package io.github.huig7.shi.ui.annual
 
-import io.github.huig7.shi.domain.HOUR
 import io.github.huig7.shi.domain.StatisticsTestFixtures
 import io.github.huig7.shi.domain.annual.AnnualReportBuilder
 import io.github.huig7.shi.domain.model.TimelineEvent
@@ -16,6 +15,17 @@ class AnnualReportNarrativeTest : StatisticsTestFixtures() {
         vararg events: TimelineEvent,
         now: String = "2026-11-01T12:00",
     ) = AnnualReportBuilder.build(events.toList(), tree(), year, at(now), zone)
+
+    @Test fun memoryCountsDistinctStartDatesAndIgnoresCarryOver() {
+        val year = report(2026,
+            event(1, "2025-12-31T23:00", "2026-01-01T00:30"),
+            event(2, "2026-02-01T09:00", "2026-02-01T10:00"),
+            event(3, "2026-02-01T11:00", "2026-02-01T12:00"),
+            event(4, "2026-05-20T23:00", "2026-05-21T01:00"),
+            event(5, "2026-12-20T11:00", "2026-12-20T12:00"),
+        )
+        assertEquals(listOf("2026-02-01", "2026-05-20"), year.recurring!!.days.map { it.toString() })
+    }
 
     @Test
     fun nightRecordsBecomeNightOwl() {

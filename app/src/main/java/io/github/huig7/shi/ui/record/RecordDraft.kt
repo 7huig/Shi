@@ -26,11 +26,12 @@ internal class RecordDraft(
         if (it.containsKey("id")) EditorTarget.Edit(it.getLong("id")) else EditorTarget.New()
     }
 
-    fun restoreDraft() {
+    fun restoreDraft(estimate: ActivityEstimate? = null) {
         val saved = draft ?: return
         draft = null
         _uiState.update {
-            it.copy(note = saved.getString("note").orEmpty(),
+            it.copy(estimate = estimate?.takeIf { e -> e.startAt == saved.getLong("estimate") },
+                isGapFill = saved.getBoolean("gap"), note = saved.getString("note").orEmpty(),
                 startDate = LocalDate.parse(saved.getString("sd")), endDate = LocalDate.parse(saved.getString("ed")),
                 startTime = LocalTime.parse(saved.getString("st")), endTime = LocalTime.parse(saved.getString("et")),
                 selectedCategoryId = saved.getLong("category").takeIf { id -> id > 0 && (it.tree.roots.isEmpty() || it.tree.find(id) != null) } ?: it.selectedCategoryId,
@@ -45,6 +46,8 @@ internal class RecordDraft(
                 if (state.isDirty && state.isReady && !state.saved) {
                     handle["record"] = android.os.Bundle().apply {
                         state.eventId?.let { putLong("id", it) }
+                        state.estimate?.let { putLong("estimate", it.startAt) }
+                        putBoolean("gap", state.isGapFill)
                         putString("note", state.note)
                         putString("sd", state.startDate.toString())
                         putString("ed", state.endDate.toString())

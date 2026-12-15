@@ -34,6 +34,79 @@ class RecordRegressionTest {
         return repo.getEvent((result as SaveEventResult.Saved).id)!!
     }
 
+    private suspend fun adjacent(): SharedBoundary {
+        val a = seed()
+        val saved = repo.saveEventResolved(null, "第二段", a.endAt, 100 * minute, a.categoryId, OverlapPlan())
+            as SaveEventResult.Saved
+        return SharedBoundary.from(a, repo.getEvent(saved.id)!!)!!
+    }
+
+    @Test fun boundaryPreservesIdentityAndUndoRestoresBoth() = runBlocking {
+        val pair = adjacent()
+        val change = repo.moveBoundary(pair, pair.shifted(7))!!
+        val a = repo.getEvent(pair.before.id)!!
+        val b = repo.getEvent(pair.after.id)!!
+        assertEquals(pair.before.copy(endAt = 68 * minute, updatedAt = a.updatedAt), a)
+        assertEquals(pair.after.copy(startAt = a.endAt, updatedAt = b.updatedAt), b)
+        assertNull(repo.moveBoundary(pair, pair.shifted(1)))
+        assertTrue(repo.undo(change))
+        assertEquals(pair.before, repo.getEvent(a.id))
+        assertEquals(pair.after, repo.getEvent(b.id))
+    }
+
+    @Test fun boundaryRejectsNewOverlapOrChangedNeighbor() = runBlocking {
+        val pair = adjacent()
+        val old = db.eventDao().getById(pair.before.id)!!
+        val third = db.eventDao().insert(old.copy(id = 0, uuid = "third"))
+        assertNull(repo.moveBoundary(pair, pair.shifted(-2)))
+        db.eventDao().deleteById(third)
+        val change = repo.moveBoundary(pair, pair.shifted(-2))!!
+        db.eventDao().update(change.after.first().copy(note = "新备注"))
+        assertFalse(repo.undo(change))
+        assertEquals("新备注", repo.getEvent(old.id)!!.note)
+    }
+
+    @Test fun reviewHistoryAndWishesRoundTripInBothFormats() = runBlocking {
+        val id = seed().categoryId
+        val guess = TimeGuess(id, 4, 13, 20 * minute, 44)
+        assertTrue(repo.addGuess(guess))
+        assertFalse(repo.addGuess(guess.copy(guessedMinutes = 40)))
+        repo.setWish(2026, id)
+        val snapshot = repo.snapshot()
+        val json = io.github.huig7.shi.data.transfer.TransferJson
+        assertEquals(snapshot, json.decode(json.encode(snapshot)))
+        val writer = StringWriter()
+        repo.export(writer)
+        val copy = BackupStream.read(writer.toString().reader())
+        assertEquals(listOf(guess), copy.guesses)
+        assertEquals(listOf(YearWish(2026, id)), copy.wishes)
+        repo.clearGuesses()
+        repo.setWish(2026, null)
+        assertTrue(repo.guesses.first().isEmpty())
+        assertTrue(repo.wishes.first().isEmpty())
+        repo.restore(copy, ImportMode.REPLACE)
+        repo.restore(copy, ImportMode.MERGE)
+        assertEquals(copy.guesses, repo.guesses.first())
+        assertEquals(copy.wishes, repo.wishes.first())
+        repo.restore(copy.copy(guesses = emptyList(), wishes = emptyList()), ImportMode.REPLACE)
+        assertTrue(repo.guesses.first().isEmpty())
+        assertTrue(repo.wishes.first().isEmpty())
+    }
+
+    @Test fun mergeRemapsCategoryAndRejectsBadHistoryBeforeWriting() = runBlocking {
+        val id = seed().categoryId
+        val backup = repo.snapshot()
+        val guess = TimeGuess(44, 4, 23, 30 * minute, 600)
+        val copy = backup.copy(categories = listOf(backup.categories.single().copy(id = 44)),
+            events = emptyList(), guesses = listOf(guess), wishes = listOf(YearWish(2026, 44)))
+        repo.restore(copy, ImportMode.MERGE)
+        assertEquals(id, repo.guesses.first().single().categoryId)
+        assertEquals(id, repo.wishes.first().single().categoryId)
+        val bad = copy.copy(guesses = listOf(guess.copy(actualMillis = 0)))
+        assertTrue(runCatching { repo.restore(bad, ImportMode.REPLACE) }.isFailure)
+        assertEquals(backup.events, repo.snapshot().events)
+    }
+
     @Test fun undoDeleteThenMergeKeepsIdentity() = runBlocking {
         val original = seed()
         val backup = repo.snapshot()
@@ -152,5 +225,25 @@ class RecordRegressionTest {
             original.categoryId, OverlapPlan())
         assertFalse(repo.undo(first.undo!!))
         assertEquals("second", repo.getEvent(original.id)!!.note)
+    }
+
+    @Test fun crossingMidnightIsAtomicAndReversible() = runBlocking {
+        val id = repo.createCategory("测试", null, 10)
+        val midnight = java.time.LocalDate.of(2026, 9, 22).atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant().toEpochMilli()
+        suspend fun insert(start: Long, end: Long): Event {
+            val row = repo.saveEventResolved(null, null, start, end, id, OverlapPlan()) as SaveEventResult.Saved
+            return repo.getEvent(row.id)!!
+        }
+        val first = insert(midnight - 40 * minute, midnight - 10 * minute)
+        val second = insert(first.endAt, midnight + 420 * minute)
+        val pair = SharedBoundary.from(first, second)!!
+        val target = pair.shifted(20)
+        val change = repo.moveBoundary(pair, target)!!
+        assertEquals(midnight + 10 * minute, repo.getEvent(first.id)!!.endAt)
+        assertEquals(target, repo.getEvent(second.id)!!.startAt)
+        assertTrue(repo.undo(change))
+        assertEquals(first, repo.getEvent(first.id))
+        assertEquals(second, repo.getEvent(second.id))
     }
 }

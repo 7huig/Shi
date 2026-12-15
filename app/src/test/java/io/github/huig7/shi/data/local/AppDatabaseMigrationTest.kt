@@ -191,8 +191,8 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun fullChain1To13_matchesSchemaAndConvertsEvents() {
-        val name = "migration-1-13"
+    fun fullChain1To14_matchesSchemaAndConvertsEvents() {
+        val name = "migration-1-14"
         createDatabase(name, 1) { db ->
             insertCategory(db, 1, "工作")
             listOf(
@@ -210,12 +210,12 @@ class AppDatabaseMigrationTest {
         }
 
         val db = helper.runMigrationsAndValidate(
-            name, 13, true,
+            name, 14, true,
             AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3,
             AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5,
             AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
             AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9,
-            AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13,
+            AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, MIGRATION_13_14,
         )
         db.use {
             assertEquals(0L, it.longColumn("SELECT archived FROM category WHERE id = 1").single())

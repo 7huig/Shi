@@ -48,6 +48,7 @@ object AnnualReportBuilder {
         val dayEventCounts = HashMap<LocalDate, Int>()
         val hourStarts = IntArray(HOURS_IN_DAY)
         val categoryIds = HashSet<Long>()
+        val starts = mutableMapOf<Long, MutableSet<LocalDate>>()
         var longest: ClippedEvent? = null
         var firstEvent: ClippedEvent? = null
         var lastEvent: ClippedEvent? = null
@@ -74,6 +75,7 @@ object AnnualReportBuilder {
             val realStartAt = item.event.event.startAt
             val realStart = Instant.ofEpochMilli(realStartAt).atZone(zone)
             if (realStart.year == year) {
+                starts.getOrPut(item.event.event.categoryId) { mutableSetOf() } += realStart.toLocalDate()
                 val startTime = realStart.toLocalTime()
                 val currentEarliest = earliestStart
                 if (currentEarliest == null || startTime.isBefore(currentEarliest)) {
@@ -132,7 +134,12 @@ object AnnualReportBuilder {
             .filter { it.key.dayOfWeek == DayOfWeek.SATURDAY || it.key.dayOfWeek == DayOfWeek.SUNDAY }
             .sumOf { it.value }
 
+        val recurring = starts.entries.filter { it.value.size >= 2 && tree.find(it.key) != null }
+            .maxWithOrNull(compareBy<Map.Entry<Long, Set<LocalDate>>> { it.value.size }.thenByDescending { it.key })
+            ?.let { RecurringActivity(tree.pathOf(it.key), it.value.sorted()) }
+
         return AnnualReport(
+            recurring = recurring,
             year = year,
             isPartial = now >= window.startAt && now < window.endAt,
             throughDate = if (until > window.startAt) {

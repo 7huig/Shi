@@ -2,25 +2,26 @@
 
 > 纯本地、无账号、无联网权限的 Android 时间记录器：用时间块和多层环图记录、复盘一天。
 
-[![Release](https://img.shields.io/badge/release-0.5.0-2F5D50)](https://github.com/7huig/Shi/releases/tag/v0.5.0)
+[![Release](https://img.shields.io/badge/release-0.6.0-2F5D50)](https://github.com/7huig/Shi/releases/tag/v0.6.0)
 [![Android CI](https://github.com/7huig/Shi/actions/workflows/android.yml/badge.svg)](https://github.com/7huig/Shi/actions/workflows/android.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![minSdk 29](https://img.shields.io/badge/Android-10%2B-brightgreen.svg)](https://developer.android.com/about/versions/android-10)
 
-**[下载 Shi 0.5.0 APK](https://github.com/7huig/Shi/releases/download/v0.5.0/Shi-0.5.0.apk)** · Android 10+ · 约 3.3 MB · 无广告
+**[下载 Shi 0.6.0 APK](https://github.com/7huig/Shi/releases/download/v0.6.0/Shi-0.6.0.apk)** · Android 10+ · 约 3.8 MB · 无广告
 
-[全部版本与校验值](https://github.com/7huig/Shi/releases) · [English Quick Start](#english-quick-start) · [验收与 FAQ](docs/QA.md) · [目标与提醒设计](docs/plan-reminders.md)
+[全部版本与校验值](https://github.com/7huig/Shi/releases) · [English Quick Start](#english-quick-start) · [验收与 FAQ](docs/QA.md) · [分类计划说明](docs/plan-reminders.md)
 
 > 数据只保存在本机。**卸载或清除应用数据会删除记录，请先导出 JSON 备份。**
 
-## 0.5.0 更新
+## 0.6.0 更新
 
-本版变更与验收说明见 [升级记录](docs/upgrade-0.5.md)。
+- **记录和调整时间**　点加号、时间轴空档或提醒卡片，均可打开「记录这段时间」。长按两条相邻记录之间的时间并上下拖动，可同时调整两段时长，支持跨夜和撤销。
+- **预估用时**　开始一件事前可选填预估。结束时核对实际时间，表单会显示差值。仍可直接记一段，不必预估。
+- **分类计划**　开启每日时长或间隔提醒后，可查看近四周的日均用时或平均间隔，点「填入」即可采用。提醒卡片直接显示差额或时间。
+- **年度报告**　在「⋮ → 年度报告」回看这一年，翻看想起的片段，留下一项心愿。备注由你主动展开。
+- **每日到账**　每天首次打开时，用一枚「時」字金币迎接新一天。点按可跳过，在「⋮ → 每日到账」可以重播、开启音效或关闭动画。
 
-- 编辑备注和分类保留原有时间。调整时间前可查看受影响的记录，保存后可整次撤销。
-- 首页默认加载近 30 天，顶部可继续加载。提醒卡片常驻。新记录接续今天上一段的结束时间，点击时间轴空档可以直接填入整段。
-- 搜索可按日期、分类和备注组合筛选。分类行的更多菜单提供添加、归档和删除。
-- 备份支持校验预览、覆盖前快照和可选的每日自动备份。自动备份按目录去重，保留最近 5 份，文件含明文备注，请选可信的本地目录。
+完整变更和备份兼容性见[升级说明](docs/upgrade-0.6.md)。开发者请先看[开发进度与交接](docs/PROGRESS.md)。
 
 ## 记录一天，也看清一天（旧版截图）
 
@@ -30,8 +31,8 @@
 
 - **时间块时间轴**：连续展示记录与安静空白，点空白即可记录；不写「未记录 / 补记」，记录不全不会被反复提醒；重叠记录仍可分别编辑。
 - **统计与下钻**：日／周／月／年／自定义窗口，环图选中、分类联动、层级下钻与环比；不再显示覆盖率百分比。
-- **目标与提醒**支持每日时长下限或上限、固定时间、间隔待办和间隔未办。超过上限后在首页每天提醒一次。热力图按分类开启，在统计页底部展示最近 24 周。
-- **轻量记录**支持三级分类。点击分类标题编辑，长按同级排序。点「＋」后选分类，结束时间右侧可点「到现在」。搜索结果第一行显示分类与可选备注，第二行显示日期、时段和用时。
+- **分类计划**支持每日时长、定时提醒、间隔提醒和显示间隔。超过上限后在首页每天提醒一次。热力图按分类开启，在统计页底部展示最近 24 周。
+- **轻量记录**支持三级分类。点击分类标题编辑，长按同级排序。点「＋」后选分类，结束时间右侧可点「现在」。搜索结果第一行显示分类与可选备注，第二行显示日期、时段和用时。
 - **分类调整**：子分类可升为顶层，父分类可移到其他分类下（含子树整体移动，仍限 3 层）；搜索页支持只按分类筛选，所选分类包含整棵子树。
 - **本地备份**：导出 JSON；合并导入识别重复事件，也可覆盖恢复。没有账号、云端同步或网络权限。
 
@@ -67,13 +68,13 @@
 
 | 项目 | 版本 / 取值 |
 | --- | --- |
-| 应用版本 | 0.5.0（versionCode 19） |
+| 应用版本 | 0.6.0（versionCode 20） |
 | Android | minSdk 29 · targetSdk 36 · compileSdk 36 |
 | 语言与工具 | Kotlin 2.2.10 · Gradle 9.1.0 · AGP 9.0.1 · JDK 17 |
 | UI | Jetpack Compose（BOM 2025.08.01）· Material 3 |
-| 数据 | Room 2.7.2（数据库 v13）· Coroutines 1.10.2 |
+| 数据 | Room 2.7.2（数据库 v14）· Coroutines 1.10.2 |
 | 架构 | MVVM + 单向数据流，纯函数 domain 层 |
-| 验证 | 225 个 JVM 单元测试（含 Room 迁移、分类计划、24 周热力图、搜索筛选与 JSON 备份编解码）· CI test / lint / assembleDebug / assembleRelease · Pixel 6 API 31 手动验收 |
+| 验证 | 247 个 JVM 单元测试（含 Room 迁移、分类计划、24 周热力图、搜索筛选与 JSON 备份编解码）· CI test / lint / assembleDebug / assembleRelease · Pixel 6 API 31 手动验收 |
 
 ## 从源码构建
 
@@ -87,6 +88,8 @@ cd Shi
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n io.github.huig7.shi/.MainActivity
 ```
+
+已安装正式版时，可用 `./gradlew assemblePreview` 构建可共存的「時·体验版」。两者数据独立。默认 Debug 和正式包使用相同包名，签名不同无法互相覆盖。
 
 Windows 使用 `gradlew.bat`。Release 开启 R8 与资源收缩；如需签名，在仓库根目录配置**不提交到 Git** 的 `keystore.properties`：
 
@@ -107,7 +110,7 @@ app/src/main/java/io/github/huig7/shi/
 ├── TimeLogApplication.kt          # 手动 DI
 ├── data/                          # Room、Repository、种子分类、JSON 备份
 ├── domain/                        # 时间轴、重叠、统计、分类树等纯函数
-├── ui/                            # home / record / stats / category / search / plan / data
+├── ui/                            # home / record / stats / category / search / plan / annual / data
 └── util/DateTimeFormat.kt
 app/src/test/java/io/github/huig7/shi/          # JVM 单元测试（domain / 备份 / 迁移 / 分类与搜索）
 app/schemas/                                    # Room 导出的 schema JSON，迁移测试据此校验
@@ -121,15 +124,16 @@ githooks/                           # pre-commit：拦截超过 20 KiB 的代码
 - 单条记录删除后可用 Snackbar 撤销；没有回收站，分类删除本身不可撤销（可以选择保留事件并移到父级或其他分类）。
 - 搜索匹配备注，分类筛选按分类树生效；支持日期区间与按时长排序。重叠事件分别累计，总时长可能大于墙钟时长。
 - 未做平板／横屏专属布局，targetSdk 36 的新系统行为仍需真机验收。
-- 每个分类最多一条每日时长、8 个固定时间、一条间隔待办和一条间隔未办；固定时间可设提前提示，间隔待办的记录跨天也能自动刷新；提醒只在应用内展示，不申请通知权限。
+- 每个分类可设置每日时长、最多 8 个定时提醒、一个间隔提醒，并可显示距上次结束的时间。提醒只在应用内展示，不申请通知权限。
 
 ## English Quick Start
 
 **Shi (時)** is a local-only Android time logger with a continuous block timeline and interactive multi-ring statistics. No account, ads, network permission, or cloud sync.
 
-**[Download Shi 0.5.0 APK](https://github.com/7huig/Shi/releases/download/v0.5.0/Shi-0.5.0.apk)** · Android 10+ · about 3.3 MB · [Release notes & checksum](https://github.com/7huig/Shi/releases/tag/v0.5.0)
+**[Download Shi 0.6.0 APK](https://github.com/7huig/Shi/releases/download/v0.6.0/Shi-0.6.0.apk)** · Android 10+ · [Release notes & checksum](https://github.com/7huig/Shi/releases/tag/v0.6.0)
 
-- Record and edit time blocks, tap quiet blanks to record, and search notes with total duration; incomplete days are never labelled or nagged.
+- Long-press a shared time boundary and drag to adjust both records, even across midnight. You can also estimate a duration before starting and compare it with actual time when saving.
+- Open the annual report from the menu. Daily arrival animations and sound can be controlled separately.
 - Explore day / week / month / year / custom windows, select ring segments, and drill into categories.
 - Set daily minimums or limits, fixed times and recurring intervals. See how long it has been since an activity. Reminders stay in the app. Optional heatmaps cover the last 24 weeks.
 - Export JSON before uninstalling or switching devices; local data is erased with app data.

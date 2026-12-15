@@ -12,8 +12,8 @@ import org.json.JSONObject
 /**
  * 备份文件的 JSON 编解码。
  *
- * 当前写出 { schema: 6, exportedAt, categories: [...], events: [...], plans: [...] }，
- * 并兼容读取 schema 1 / 2 / 3 / 4 / 5（旧文件的计划没有 fixedTimes 数组时读取单个固定时间字段，
+ * 当前写出 { schema: 7, exportedAt, categories: [...], events: [...], plans: [...] }，
+ * 并兼容读取 schema 1 / 2 / 3 / 4 / 5 / 6（旧文件的计划没有 fixedTimes 数组时读取单个固定时间字段，
  * 旧版 lastCompletedAt 会忽略）。
  * 只依赖 Android 自带的 org.json，不引入额外依赖。
  *
@@ -21,7 +21,7 @@ import org.json.JSONObject
  * 方便调用方把 message 直接展示给用户；note 缺失 / 为空按 null 处理。
  */
 object TransferJson {
-    internal const val SCHEMA_VERSION = 6
+    internal const val SCHEMA_VERSION = 7
     private const val MIN_SUPPORTED_SCHEMA = 1
     private const val FALLBACK_COLOR = 0xFF9AA29A
     private const val INVALID_MESSAGE = "不是有效的数据文件"
@@ -82,6 +82,8 @@ object TransferJson {
             put("categories", categories)
             put("events", events)
             put("plans", plans)
+            put("guesses", JSONArray().apply { snapshot.guesses.forEach { put(it.json()) } })
+            put("wishes", JSONArray().apply { snapshot.wishes.forEach { put(it.json()) } })
         }.toString(2)
     }
 
@@ -144,6 +146,8 @@ object TransferJson {
             categories = categories,
             events = events,
             plans = plans,
+            guesses = root.rows("guesses") { toGuess() },
+            wishes = root.rows("wishes") { toWish() },
         )
     }
 

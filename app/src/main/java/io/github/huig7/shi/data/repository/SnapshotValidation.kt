@@ -26,6 +26,20 @@ internal fun validateSnapshot(snapshot: LedgerSnapshot) {
         }
         require(it.uuid.isNullOrBlank() || uuids.add(it.uuid)) { "备份存在重复记录 ID" }
     }
+    val keys = hashSetOf<Pair<Long, Long>>()
+    for (guess in snapshot.guesses) {
+        require(guess.categoryId in categories && guess.weekDay in -25570L..47846L &&
+            java.time.LocalDate.ofEpochDay(guess.weekDay).dayOfWeek.value == 1 &&
+            guess.guessedMinutes in 0..10080 && guess.actualMillis > 0 &&
+            guess.revealedAt in 0..4133980800000L && keys.add(guess.categoryId to guess.weekDay)
+        ) { "体感校准记录无效或重复" }
+    }
+    val years = hashSetOf<Int>()
+    for (wish in snapshot.wishes) {
+        require(wish.categoryId in categories && wish.year in 1900..2100 && years.add(wish.year)) {
+            "年度心愿无效或重复"
+        }
+    }
     val plans = hashSetOf<Long>()
     snapshot.plans.forEach {
         require(it.categoryId in categories && plans.add(it.categoryId) &&

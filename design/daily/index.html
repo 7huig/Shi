@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>時 · 每日到账</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9eee9;color:#173b34;font:15px system-ui,"Microsoft YaHei";min-height:100dvh;display:grid;place-content:center}
+main{display:flex;align-items:center;gap:clamp(18px,6vw,90px);padding:16px}
+canvas{height:min(90dvh,844px);border-radius:40px;box-shadow:0 14px 45px #12352d24;cursor:pointer}
+h1{font:700 34px STSong,SimSun;letter-spacing:3px;margin:0 0 30px}
+button{background:#ffffffa0;border:1px solid #ccd8ce;padding:14px 18px;border-radius:16px;font:inherit;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:#19483d;color:white}
+nav{display:flex;gap:8px}section{display:grid;gap:16px}footer{display:flex;align-items:center;justify-content:space-between}
+input{accent-color:#326656}label{cursor:pointer}p{margin:0;color:#557064;font-size:13px}
+@media(max-width:730px){main{flex-direction:column-reverse}canvas{height:min(69dvh,188vw)}h1{display:none}section{gap:10px}button{padding:11px}}
+</style>
+<main><section><h1>時 · 每日到账</h1>
+<nav><button aria-pressed="true">B　时间硬币</button><button aria-pressed="false">A+C　晨光票根</button></nav>
+<footer><button id="play">播放预览</button><label><input id="sound" type="checkbox" checked> 音效</label></footer>
+<p>点画面可跳过动画，再点重播。</p>
+</section><canvas width="1170" height="2532" aria-label="到账动效预览"></canvas></main>
+<script src="arrival.js"></script>
+<script>
+let mode='b',animation,playing=false
+const tracks={b:new Audio('b.wav'),ac:new Audio('ac.wav')},sound=document.querySelector('#sound'),play=document.querySelector('#play')
+function stop(){
+ cancelAnimationFrame(animation);playing=false
+ for(const a of Object.values(tracks)){a.pause();a.currentTime=0}
+}
+function replay(){
+ stop();playing=true;play.textContent='重新播放'
+ const audio=tracks[mode];audio.muted=!sound.checked;audio.play().catch(()=>{})
+ const start=performance.now()
+ function tick(now){const time=(now-start)/1000;frame(time,mode);if(time<3.1)animation=requestAnimationFrame(tick);else playing=false}
+ animation=requestAnimationFrame(tick)
+}
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{
+ mode=i?'ac':'b';document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',x===b));replay()
+})
+play.onclick=replay;canvas.onclick=()=>{if(playing){stop();frame(4,mode)}else replay()}
+sound.onchange=()=>tracks[mode].muted=!sound.checked
+frame(1.7,mode)
+</script></html>

@@ -2,6 +2,7 @@ package io.github.huig7.shi.ui.plan
 
 import io.github.huig7.shi.domain.plan.dailyBudget
 import io.github.huig7.shi.domain.plan.BudgetException
+import io.github.huig7.shi.data.repository.reference
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,7 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 「目标与提醒」列表里的一行：分类 + 它当前的计划（未配置时为空计划）。 */
+/** 「分类计划」列表里的一行：分类 + 它当前的计划（未配置时为空计划）。 */
 data class CategoryPlanRow(
     val categoryId: Long,
     val name: String,
@@ -92,7 +93,7 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
             },
             editor = draft?.let {
                 val previous = dailyBudget(tree, byCategory)
-                val goal = if (it.goalEnabled) it.goalMinutes.toIntOrNull()?.takeIf { n -> n in 1..1440 } else 0
+                val goal = if (it.goalEnabled) it.goalMinutes.toIntOrNull()?.takeIf { n -> n in GOAL_MINUTES } else 0
                 val revised = CategoryPlan(it.categoryId, dailyGoalMinutes = goal ?: 0, dailyLimit = it.dailyLimit)
                 val budget = dailyBudget(tree, byCategory + (it.categoryId to revised))
                 it.copy(
@@ -106,6 +107,8 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = CategoryPlanUiState(),
     )
+
+    fun reference(id: Long) = repository.reference(id)
 
     fun startEdit(categoryId: Long) {
         val row = uiState.value.rows.firstOrNull { it.categoryId == categoryId } ?: return
@@ -162,7 +165,7 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
 
     fun addFixedTime() = update { draft ->
         if (draft.fixedTimes.size >= MAX_FIXED_TIMES) {
-            draft.copy(error = "一个分类最多设置 $MAX_FIXED_TIMES 个固定时间")
+            draft.copy(error = "每个分类最多设置 $MAX_FIXED_TIMES 个提醒时间")
         } else {
             draft.copy(fixedTimes = draft.fixedTimes + draft.newFixedTime(), error = null)
         }
@@ -209,6 +212,11 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
 
     fun setIntervalEnabled(enabled: Boolean) = update { it.copy(intervalEnabled = enabled, error = null) }
 
+    fun applyInterval(minutes: Int) = update {
+        val unit = IntervalUnit.forMinutes(minutes)
+        it.copy(intervalValue = (minutes / unit.minutes).toString(), intervalUnit = unit, error = null)
+    }
+
     fun setIntervalUnit(unit: IntervalUnit) = update { it.copy(intervalUnit = unit, error = null) }
     fun setDailyLimit(enabled: Boolean) = update { it.copy(dailyLimit = enabled, error = null) }
     fun setShowElapsed(enabled: Boolean) = update { it.copy(showElapsed = enabled) }
@@ -225,21 +233,21 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
     fun save() {
         val draft = editor.value ?: return
         val goalMinutes = draft.goalMinutes.toIntOrNull()
-        if (draft.goalEnabled && (goalMinutes == null || goalMinutes !in 1..MAX_GOAL_MINUTES)) {
+        if (draft.goalEnabled && (goalMinutes == null || goalMinutes !in GOAL_MINUTES)) {
             update { it.copy(error = "每日时长请填 1–1440 分钟") }
             return
         }
         val intervalMinutes = draft.intervalUnit.toMinutes(draft.intervalValue)
         if (
             draft.intervalEnabled &&
-            (intervalMinutes == null || intervalMinutes !in MIN_INTERVAL_MINUTES..MAX_INTERVAL_MINUTES)
+            (intervalMinutes == null || intervalMinutes !in REMINDER_MINUTES)
         ) {
             update { it.copy(error = "间隔应为 5 分钟至 7 天，精确到整分钟") }
             return
         }
         val fixedTimes = if (draft.fixedEnabled) {
             if (draft.fixedTimes.isEmpty()) {
-                update { it.copy(error = "请至少添加一个固定时间") }
+                update { it.copy(error = "请添加提醒时间") }
                 return
             }
             val duplicate = draft.fixedTimes
@@ -312,9 +320,6 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
         private const val DEFAULT_GOAL_MINUTES = 60
         private const val DEFAULT_FIXED_MINUTE = 9 * 60
         private const val DEFAULT_INTERVAL_MINUTES = 120
-        private const val MAX_GOAL_MINUTES = MINUTES_PER_DAY
-        private const val MIN_INTERVAL_MINUTES = 5
-        private const val MAX_INTERVAL_MINUTES = 7 * MINUTES_PER_DAY
         private const val MAX_FIXED_TIMES = 8
         private const val MAX_FIXED_LEAD_MINUTES = 180
 

@@ -33,7 +33,7 @@ class AnnualReportShareTextTest : StatisticsTestFixtures() {
         assertTrue(share.contains("年度关键词："))
         assertTrue(share.contains("够看约 3 部电影"))
         assertTrue(share.contains("生活"))
-        assertTrue(share.contains("最忙的是 6 月"))
+        assertTrue(share.contains("记录用时最多的是 6 月"))
         assertFalse(share.contains("截至"))
         assertFalse(share.contains("去年同期"))
     }

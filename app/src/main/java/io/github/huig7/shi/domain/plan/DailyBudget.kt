@@ -11,13 +11,13 @@ internal data class DailyBudget(val minutes: Long, val conflict: String?) {
         else -> null
     }
 
-    val summary: String get() = "每日已分配 ${duration(minutes)} · " +
-        if (minutes <= 1440) "剩余 ${duration(1440 - minutes)}" else "超出 ${duration(minutes - 1440)}"
+    val summary: String get() = "每日已规划 ${duration(minutes)} · " +
+        if (minutes <= 1440) "可规划 ${duration(1440 - minutes)}" else "超出 ${duration(minutes - 1440)}"
 
     private fun duration(value: Long): String = when {
-        value < 60 -> "${value}分钟"
-        value % 60 == 0L -> "${value / 60}小时"
-        else -> "${value / 60}小时${value % 60}分"
+        value < 60 -> "${value} 分钟"
+        value % 60 == 0L -> "${value / 60} 小时"
+        else -> "${value / 60} 小时 ${value % 60} 分钟"
     }
 }
 

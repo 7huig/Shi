@@ -25,24 +25,28 @@ internal fun annualPersona(report: AnnualReport): AnnualPersona {
     val topName = report.roots.firstOrNull()?.name
 
     return when {
+        report.activeDays < 3 -> AnnualPersona(
+            title = "日子的收藏家",
+            tagline = "有些日子，留下一小段就够了。",
+        )
         nightRatio >= 0.25f -> AnnualPersona(
             title = "夜行记录者",
             tagline = "城市睡了，你还在给时间盖章。",
         )
         earlyRatio >= 0.35f -> AnnualPersona(
             title = "清晨掌舵人",
-            tagline = "别人还在梦里，你已经把一天握在手里。",
+            tagline = "翻开这一年的记录，常常能遇见清晨。",
         )
         weekendRatio >= 0.45f -> AnnualPersona(
             title = "周末生活家",
-            tagline = "工作日属于别人，周末属于你。",
+            tagline = "许多被你记下的时光，都落在周末。",
         )
         topShare >= 0.5f && topName != null -> AnnualPersona(
             title = "${topName}的长期主义者",
             tagline = "一年里，你把最多的时间交给了同一件事。",
         )
         report.activeDays >= 200 -> AnnualPersona(
-            title = "记录成瘾者",
+            title = "日子的收藏家",
             tagline = "你几乎把每一天都留了底。",
         )
         report.eventCount <= 20 -> AnnualPersona(
@@ -67,6 +71,6 @@ internal fun annualTimeEquivalent(report: AnnualReport): String {
     return when {
         movies >= 1 && workdays >= 1 -> "够看约 $movies 部电影，也够上 $workdays 个八小时班。"
         movies >= 1 -> "够看约 $movies 部电影。"
-        else -> "还没到一部电影的长度。"
+        else -> "短短一段，也有值得回看的地方。"
     }
 }

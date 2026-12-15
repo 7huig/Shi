@@ -1,11 +1,13 @@
 package io.github.huig7.shi.ui.home
 
+import io.github.huig7.shi.domain.model.SharedBoundary
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.huig7.shi.data.repository.TimeLogRepository
+import io.github.huig7.shi.data.repository.UndoSave
 import io.github.huig7.shi.domain.model.TimelineBuilder
 import io.github.huig7.shi.domain.model.TimelineDay
 import io.github.huig7.shi.domain.model.TimelineEvent
@@ -66,6 +68,7 @@ sealed interface EditorTarget {
 
 /** 首页一次性的提示 / 撤销事件；由 MainActivity 用 Snackbar 消费。 */
 sealed interface HomeUiEvent {
+    data class Adjusted(val change: UndoSave) : HomeUiEvent
     data class Deleted(val event: TimelineEvent) : HomeUiEvent
     data class Restored(val event: TimelineEvent) : HomeUiEvent
     data class Message(val text: String) : HomeUiEvent
@@ -179,6 +182,21 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
         )
 
     fun resume(target: EditorTarget) { transient.update { it.copy(editor = target) } }
+
+    fun moveBoundary(pair: SharedBoundary, time: Long) {
+        if (!pair.accepts(time)) return
+        viewModelScope.launch {
+            try {
+                val change = repository.moveBoundary(pair, time)
+                messages.send(if (change == null) HomeUiEvent.Message("记录已变化，请重新调整")
+                    else HomeUiEvent.Adjusted(change))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                messages.send(HomeUiEvent.Message("调整失败，请重试"))
+            }
+        }
+    }
 
     fun openNewRecord() {
         transient.update { it.copy(editor = EditorTarget.New()) }

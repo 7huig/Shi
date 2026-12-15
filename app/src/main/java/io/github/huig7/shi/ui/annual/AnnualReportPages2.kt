@@ -122,7 +122,7 @@ internal fun AnnualSuperlativesPage(report: AnnualReport) {
         }
         report.busiestDay?.let { day ->
             SuperlativeRow(
-                label = "最忙的一天",
+                label = "记录用时最多的一天",
                 value = "${DateTimeFormat.monthDay(day.date)} · " +
                     DateTimeFormat.durationText(day.millis),
                 detail = "${day.eventCount} 条记录",
@@ -220,7 +220,7 @@ internal fun AnnualComparisonPage(report: AnnualReport) {
         val ratio = report.totalDeltaRatio
         if (ratio == null) {
             Text(
-                text = "这是第一份年度报告。",
+                text = "去年同期没有记录。",
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 24.sp,
@@ -297,7 +297,9 @@ internal fun AnnualSharePage(
             color = muted,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(20.dp))
+        Text("愿下一年，你有更多时间，过自己喜欢的生活。", textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onShareText, modifier = Modifier.weight(1f)) {
                 Text(text = "分享文本", fontSize = 13.sp)

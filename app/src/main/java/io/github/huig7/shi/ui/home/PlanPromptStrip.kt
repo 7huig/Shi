@@ -1,5 +1,6 @@
 package io.github.huig7.shi.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -38,7 +40,7 @@ import io.github.huig7.shi.util.DateTimeFormat
 /**
  * 首页顶部的今日提示。
  *
- * 三种卡片共用同一条「分类名 / 次要信息」两行模板，文字在卡片内水平、垂直居中；
+ * 四种卡片共用同一条「分类名 / 次要信息」两行模板，文字在卡片内水平、垂直居中；
  * 每日时长的进度条作为底部叠层，不参与文字排版，因此不会推开文字。
  */
 @Composable
@@ -65,7 +67,7 @@ fun PlanPromptStrip(
         if (tasks.isNotEmpty()) {
             PromptRow(
                 prompts = tasks,
-                cardWidth = 112.dp,
+                cardWidth = 128.dp,
                 onRecord = onRecord,
             )
         }
@@ -81,7 +83,12 @@ private fun PromptRow(
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         // 卡片少时居中，超出屏幕宽度时从左开始横向滚动。
         val gap = 6.dp
-        val total = cardWidth * prompts.size + gap * (prompts.size - 1)
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // 每日差额比原先的两个时长更短，放大字体时先利用已有留白。
+        val width = if (prompts.first().kind == PlanPromptKind.GOAL) {
+            maxOf(cardWidth, 110.dp * scale)
+        } else cardWidth * scale
+        val total = width * prompts.size + gap * (prompts.size - 1)
         val startPadding = ((maxWidth - total) / 2).coerceAtLeast(12.dp)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(gap),
@@ -90,7 +97,7 @@ private fun PromptRow(
             items(items = prompts, key = { it.key }) { prompt ->
                 PlanPromptCard(
                     prompt = prompt,
-                    width = cardWidth,
+                    width = width,
                     onRecord = { onRecord(prompt.categoryId) },
                 )
             }
@@ -104,12 +111,13 @@ private fun PlanPromptCard(
     width: Dp,
     onRecord: () -> Unit,
 ) {
-    val accent = if (prompt.dailyLimit && prompt.due) MaterialTheme.colorScheme.error else Color(prompt.colorHex)
+    val accent = Color(prompt.colorHex)
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
         modifier = Modifier
             .width(width)
-            .height(48.dp)
+            .height(48.dp * scale)
             .clip(RoundedCornerShape(11.dp))
             .clickable(onClick = onRecord),
         shape = RoundedCornerShape(11.dp),
@@ -123,7 +131,8 @@ private fun PlanPromptCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 8.dp)
+                    .padding(bottom = if (prompt.kind == PlanPromptKind.GOAL) 4.dp else 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -140,7 +149,7 @@ private fun PlanPromptCard(
                     text = detailText(prompt),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = if (prompt.due) {
-                        accent
+                        MaterialTheme.colorScheme.onSurface
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -169,6 +178,7 @@ private fun GoalProgress(prompt: PlanPrompt, accent: Color, modifier: Modifier =
     } else {
         (prompt.goalDoneMillis.toFloat() / prompt.goalTargetMillis.toFloat()).coerceIn(0f, 1f)
     }
+    val progress = animateFloatAsState(ratio, label = "每日时长进度")
     Box(
         modifier = modifier
             .fillMaxWidth(0.85f)
@@ -178,7 +188,7 @@ private fun GoalProgress(prompt: PlanPrompt, accent: Color, modifier: Modifier =
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(ratio)
+                .fillMaxWidth(progress.value.coerceIn(0f, 1f))
                 .height(3.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(accent.copy(alpha = 0.75f)),
@@ -186,50 +196,57 @@ private fun GoalProgress(prompt: PlanPrompt, accent: Color, modifier: Modifier =
     }
 }
 
-private fun detailText(prompt: PlanPrompt): String = when (prompt.kind) {
+internal fun detailText(prompt: PlanPrompt): String = when (prompt.kind) {
     PlanPromptKind.GOAL -> {
-        val done = compactTime(prompt.goalDoneMillis)
-        val target = compactTime(prompt.goalTargetMillis)
+        val remaining = prompt.goalTargetMillis - prompt.goalDoneMillis
         when {
-            !prompt.dailyLimit -> "$done / $target"
-            prompt.due -> "$done · 超出" + compactTime(prompt.goalDoneMillis - prompt.goalTargetMillis)
-            else -> "$done / 上限$target"
+            !prompt.dailyLimit && remaining > 0 -> "还差 " + compactTime(remaining)
+            !prompt.dailyLimit -> "今日已完成"
+            remaining > 0 -> "还可用 " + compactTime(remaining)
+            remaining == 0L -> "已到上限"
+            else -> "已超出 " + compactTime(-remaining)
         }
     }
     PlanPromptKind.ELAPSED -> elapsedText(prompt.lastEndAt, prompt.nowMillis)
     PlanPromptKind.FIXED_TIME -> {
         val minute = prompt.fixedTimeMinuteOfDay ?: 0
-        "%02d:%02d".format(minute / 60, minute % 60)
+        val clock = "%02d:%02d".format(minute / 60, minute % 60)
+        val until = (prompt.fixedAt ?: prompt.nowMillis) - prompt.nowMillis
+        when {
+            prompt.fixedDone -> "$clock · 已记录"
+            until > 0 -> "$clock · 还有 " + compactTime(until)
+            else -> "$clock · 已到时"
+        }
     }
 
     PlanPromptKind.INTERVAL -> {
         val now = prompt.nowMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
         if (prompt.due) {
-            "该做了"
+            "已到提醒时间"
         } else {
             prompt.nextReminderAt?.let {
                 "下次 " + DateTimeFormat.relativeDayTime(it, now)
-            } ?: "该做了"
+            } ?: "已到提醒时间"
         }
     }
 }
 
 private fun compactTime(millis: Long): String {
-    if (millis in 1L until 60_000L) return "不足1分"
+    if (millis in 1L until 60_000L) return "不足 1 分钟"
     val minutes = (millis + 30_000L) / 60_000L
-    return if (minutes < 60) "${minutes}分" else
-        "${minutes / 60}时" + if (minutes % 60 == 0L) "" else "${minutes % 60}分"
+    return if (minutes < 60) "${minutes} 分钟" else
+        "${minutes / 60} 小时" + if (minutes % 60 == 0L) "" else " ${minutes % 60} 分"
 }
 
 internal fun elapsedText(last: Long?, now: Long): String {
-    if (last == null) return "从未记录"
+    if (last == null) return "暂无记录"
     val minutes = (now - last).coerceAtLeast(0) / 60_000
     val hours = minutes / 60
     val days = hours / 24
     return when {
-        days > 0 -> "${days}天" + (if (hours % 24 > 0) "${hours % 24}小时" else "") + "前"
-        hours > 0 -> "${hours}小时" + (if (minutes % 60 > 0) "${minutes % 60}分" else "") + "前"
-        minutes > 0 -> "${minutes}分钟前"
+        days > 0 -> "距上次 $days 天" + if (hours % 24 > 0) " ${hours % 24} 小时" else ""
+        hours > 0 -> "距上次 $hours 小时" + if (minutes % 60 > 0) " ${minutes % 60} 分" else ""
+        minutes > 0 -> "距上次 $minutes 分钟"
         else -> "刚刚"
     }
 }

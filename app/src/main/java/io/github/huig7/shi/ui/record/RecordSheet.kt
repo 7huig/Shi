@@ -60,6 +60,9 @@ fun RecordSheet(
     onStartTimeSelected: (LocalTime) -> Unit,
     onEndDateSelected: (LocalDate) -> Unit,
     onEndTimeSelected: (LocalTime) -> Unit,
+    canEstimate: Boolean,
+    onBeginEstimate: (Int) -> Unit,
+    onSeparateRecord: () -> Unit,
     onSave: () -> Unit,
     onNow: () -> Unit,
     onDelete: () -> Unit,
@@ -81,11 +84,7 @@ fun RecordSheet(
     } else {
         null
     }
-    val title = when {
-        state.isEditing -> "编辑记录"
-        state.isGapFill -> "记录这段时间"
-        else -> "记录一段"
-    }
+    val title = if (state.isEditing) "编辑记录" else "记录这段时间"
 
     ModalBottomSheet(
         onDismissRequest = requestDismiss,
@@ -183,9 +182,19 @@ fun RecordSheet(
                         onDateClick = { picker = PickerTarget.EndDate },
                         onTimeClick = { picker = PickerTarget.EndTime },
                     )
+                    state.estimate?.let { estimate ->
+                        val text = when {
+                            estimate.categoryId != state.selectedCategoryId -> "分类已变更，原预估会保留"
+                            invalidRange -> "预估 ${estimate.minutes} 分钟 · 完成后点「现在」"
+                            else -> estimate.comparison(endAt - startAt)
+                        }
+                        Text(text, style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 6.dp).align(Alignment.End))
+                    }
                     if (state.conflicts > 0) Text("与 ${state.conflicts} 条记录重叠，保存前可预览调整",
                         color = MaterialTheme.colorScheme.tertiary)
-                    if (state.timeError || invalidRange) {
+                    if (state.timeError || (invalidRange && (state.estimate == null || state.timeDirty))) {
                         Text(
                             text = "结束时间需要晚于开始时间",
                             style = MaterialTheme.typography.labelSmall,
@@ -208,7 +217,7 @@ fun RecordSheet(
                         onValueChange = onNoteChange,
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = {
-                            Text("备注：做了什么？", style = MaterialTheme.typography.bodyMedium)
+                            Text("添加备注", style = MaterialTheme.typography.bodyMedium)
                         },
                         minLines = 2,
                         maxLines = 3,
@@ -221,7 +230,12 @@ fun RecordSheet(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                 Column(modifier = Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = requestDismiss) { Text("取消") }
+                        when {
+                            state.estimate != null && !state.isDirty ->
+                                TextButton(onClick = onSeparateRecord, enabled = !state.isSaving) { Text("新建记录") }
+                            canEstimate && !state.isEditing && !state.isGapFill -> EstimateButton(state, onBeginEstimate)
+                            else -> TextButton(onClick = requestDismiss) { Text("取消") }
+                        }
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = onSave,

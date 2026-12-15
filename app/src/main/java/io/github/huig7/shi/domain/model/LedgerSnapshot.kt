@@ -9,6 +9,8 @@ data class LedgerSnapshot(
     val events: List<ExportedEvent>,
     /** schema 3 起写入；旧备份没有计划，导入后保持未配置。 */
     val plans: List<ExportedCategoryPlan> = emptyList(),
+    val guesses: List<TimeGuess> = emptyList(),
+    val wishes: List<YearWish> = emptyList(),
 )
 
 data class ExportedCategory(

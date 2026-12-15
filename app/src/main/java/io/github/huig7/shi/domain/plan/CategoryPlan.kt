@@ -47,7 +47,7 @@ data class FixedTimePlan(
     val leadMinutes: Int = 0,
 )
 
-/** 首页静态提示的三种来源。 */
+/** 首页静态提示的四种来源。 */
 enum class PlanPromptKind { GOAL, FIXED_TIME, INTERVAL, ELAPSED }
 
 /**
@@ -76,6 +76,7 @@ data class PlanPrompt(
     val fixedTimeLeadMinutes: Int = 0,
     /** 固定时间：今天的事项是否已经有一条记录接上。 */
     val fixedDone: Boolean = false,
+    val fixedAt: Long? = null,
     /** 间隔待办：下一次提醒时间戳（已结合记录自动推算）。 */
     val nextReminderAt: Long? = null,
     /** 间隔待办：用户设置的间隔分钟数。 */

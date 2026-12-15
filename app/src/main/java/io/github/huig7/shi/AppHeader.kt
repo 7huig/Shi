@@ -45,6 +45,8 @@ internal fun AppHeader(
     onSearch: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenAnnual: () -> Unit,
+    onArrival: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var menuExpanded by remember { mutableStateOf(false) }
@@ -91,6 +93,20 @@ internal fun AppHeader(
                     onClick = {
                         menuExpanded = false
                         onOpenCategories()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("年度报告") },
+                    onClick = {
+                        menuExpanded = false
+                        onOpenAnnual()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("每日到账") },
+                    onClick = {
+                        menuExpanded = false
+                        onArrival()
                     },
                 )
                 DropdownMenuItem(

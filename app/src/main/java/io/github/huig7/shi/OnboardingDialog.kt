@@ -27,12 +27,12 @@ internal fun OnboardingDialog(onDone: () -> Unit) {
         text = {
             Column {
                 Text(
-                    text = "三件小事，就能开始。",
+                    text = "想记的时候，随手记一段。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OnboardingLine("1", "点右下角 + 记一段，时间自动接续。")
-                OnboardingLine("2", "点虚线占位，可以记录那段时间；不记也没关系。")
+                OnboardingLine("1", "点右下角的加号，可以直接记录，也可以先预估用时。")
+                OnboardingLine("2", "点虚线区域可以补记。长按相邻记录间的时间，拖动调整。")
                 OnboardingLine("3", "左右滑动，或点「時計」查看统计。")
             }
         },

@@ -9,8 +9,8 @@ import java.time.LocalTime
 data class RecordUiState(
     val isEditing: Boolean = false,
     val eventId: Long? = null,
-    /** 由时间轴空白处进入时为 true，标题用「记录这段时间」而不是「记录一段」。 */
     val isGapFill: Boolean = false,
+    val estimate: ActivityEstimate? = null,
     val note: String = "",
     val startDate: LocalDate = LocalDate.now(DateTimeFormat.zone()),
     val startTime: LocalTime = LocalTime.now(DateTimeFormat.zone()).withSecond(0).withNano(0),

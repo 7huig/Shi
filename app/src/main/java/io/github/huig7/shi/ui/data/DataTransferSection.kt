@@ -117,7 +117,7 @@ fun DataTransferSection(
         }
         Spacer(Modifier.height(16.dp))
         Text("每日自动备份 · " + AutomaticBackup.status(context))
-        Text("首次选择目录即备份，之后由系统择时执行。同一目录 24 小时内或数据未变时跳过。保留最近 5 份明文 JSON，含备注。关闭后已有文件保留。",
+        Text("首次选择目录即备份，之后由系统择时执行。同一目录 24 小时内或数据未变时跳过。保留最近 5 份明文 JSON，含备注、周回顾和年度心愿。关闭后已有文件保留。",
             style = MaterialTheme.typography.bodySmall)
         Row {
             TextButton(enabled = !state.busy, onClick = { directory.launch(null) }) { Text("选择目录") }
@@ -195,7 +195,7 @@ private fun ImportModeDialog(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("覆盖本机全部数据？") },
-            text = { Text("将替换分类、记录和计划，覆盖前自动保留一份本机恢复快照。") },
+            text = { Text("将替换分类、记录和计划，覆盖前自动保留一份本机恢复快照。进行中的预估会清除，不包含在快照中。") },
             confirmButton = { TextButton(onClick = { onSelect(ImportMode.REPLACE) }) { Text("确认覆盖") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("返回") } },
         )
@@ -208,6 +208,7 @@ private fun ImportModeDialog(
             Column {
                 if (snapshot.exportedAt > 0) Text("备份日期 " + DateTimeFormat.isoDate(snapshot.exportedAt))
                 Text("${snapshot.categories.size} 个分类 · ${snapshot.events.size} 条记录 · ${snapshot.plans.size} 个计划")
+                Text("${snapshot.guesses.size} 次周回顾 · ${snapshot.wishes.size} 个年度心愿")
                 if (span.isNotEmpty()) Text(span)
                 Spacer(Modifier.height(10.dp))
                 ImportModeOption(

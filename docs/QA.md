@@ -2,9 +2,21 @@
 
 [← 返回 README](../README.md)
 
+## 0.6.0 验证
+
+- [x] 签名正式包在 API 31 上从 0.5.0 覆盖升级到 0.6.0。分类、备注与起止时间保留，检查「年度报告」「每日到账」菜单、到账设置及「预估用时」入口。
+- [x] 247 项 JVM 测试通过，Debug 与 Release Lint 无问题，发布签名与 0.5.0 一致。
+
+- [x] API 31 上从独立体验包升级，模拟数据的入睡时间从 23:50 移到次日 00:10，结束时间从 06:50 移到 06:56，两端可分别撤销。午夜同一条记录的两段不显示手柄。
+- [x] 开始预估后强制停止、重新打开，保留分类和起始时间。保存后提示消失。
+- [x] 相邻两段的共用时刻，普通滑动不改时间，长按拖动同时改变两段时长并出现撤销。
+- [x] 分类计划在相应开关打开后展示近四周参照。日均 30 分钟、间隔 2 天 10 分钟分别填入 30 和 2890 分钟。
+- [ ] 真机检查每日首次到账、静音模式、手动重播、横屏及降低动画设置。
+- [ ] 真机验证跨日预估、撤销与覆盖导入，检查大字号下的热力图间距。
+
 ## 0.5.0 验证
 
-见 [计划、备份与升级检查](upgrade-0.5.md)。
+见[计划、备份与升级检查](upgrade-0.5.md)。0.6.0 的待测场景见[开发交接](PROGRESS.md)。
 
 早期开发构建的验收细节见[开发版测试记录](preview-validation.md)。
 
@@ -65,7 +77,7 @@
 
 ### 真的不联网吗？
 
-是的。AndroidManifest 中没有任何 `uses-permission`（包括 `INTERNET`），代码里也没有网络请求。导入 / 导出走系统文件选择器（SAF），不申请存储权限。
+应用没有 `INTERNET` 权限。清单声明的 `RECEIVE_BOOT_COMPLETED` 用于让系统在重启后保留已开启的自动备份任务。导入导出通过系统文件选择器（SAF）授权，建议选择可信的本地目录，其他文件提供程序可能自行同步。
 
 ### 当前支持哪些 Android 版本？
 
@@ -77,7 +89,7 @@
 
 ### release 包为什么比 debug 小这么多？
 
-debug 包没有做代码裁剪，还带 Compose 的 tooling 依赖，未压缩 dex 约 28 MB；release 开启 R8（`isMinifyEnabled = true`）与 resource shrink（`isShrinkResources = true`），APK 约 2.9 MB。体积几乎全部来自 Kotlin / Compose / AndroidX 的 dex，资源本身只有约 0.4 MB。
+Debug 包包含调试工具依赖。Release 开启 R8 代码压缩与资源收缩，0.5.0 的签名 APK 约 3.3 MB。
 
 ### release 签名怎么配置？密钥丢了怎么办？
 
@@ -100,7 +112,7 @@ keyPassword=你的密码
 ./gradlew testDebugUnitTest
 ```
 
-旧版共 203 例（Migration 10 + CategoryDeletion 6 + CategoryPlanRepository 7 + SearchEvents 3 + TransferJson 25 + AnnualReport 20 + AnnualReportNarrative 6 + AnnualReportShare 4 + CategoryCascade 8 + CategoryReparent 9 + CategoryVisibility 7 + LegacyEventUuid 3 + OverlapResolver 12 + PlanPromptBuilder 16 + CategoryHeatmap 5 + Statistics 39 + TimelineBuilder 8 + DragMath 15）。新版补充了基于 ADB 和 UI Automator 的升级流程回归脚本。
+0.5.0 的 225 项 JVM 测试已通过。[升级回归脚本](../tools/shi_ui_smoke.py)使用 ADB 和 UI Automator，只在可丢弃的模拟器上运行。它不包含在上述 JVM 测试中。
 
 ### 图标是用什么做的？字体许可？
 

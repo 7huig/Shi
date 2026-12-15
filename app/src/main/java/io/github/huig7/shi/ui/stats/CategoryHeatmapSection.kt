@@ -35,6 +35,7 @@ import java.time.LocalDate
 @Composable
 fun CategoryHeatmapSection(heatmaps: List<CategoryHeatmap>) {
     if (heatmaps.isEmpty()) return
+    Spacer(Modifier.height(24.dp))
     heatmaps.forEach { HeatmapRow(it) }
 }
 

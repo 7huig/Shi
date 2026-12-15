@@ -1,6 +1,11 @@
 package io.github.huig7.shi.data.repository
 
+import io.github.huig7.shi.domain.model.SharedBoundary
 import io.github.huig7.shi.data.local.AppDatabase
+import io.github.huig7.shi.data.local.GuessRow
+import io.github.huig7.shi.data.local.WishRow
+import io.github.huig7.shi.domain.model.TimeGuess
+import io.github.huig7.shi.domain.model.YearWish
 import io.github.huig7.shi.data.local.entity.EventEntity
 import io.github.huig7.shi.domain.OverlapPlan
 import io.github.huig7.shi.domain.model.CategoryTree
@@ -41,6 +46,14 @@ class TimeLogRepository(private val database: AppDatabase, private val scope: Co
     val categories = categoryDao.observeAll().map { list -> list.map { it.toDomain() } }
     val categoryTree = categories.map(::buildCategoryTree).shared()
     val categoryPlans = plans.plans.shared()
+    private val review = database.reviewDao()
+    val guesses = review.guesses()
+    val wishes = review.wishes()
+    suspend fun addGuess(guess: TimeGuess) = review.add(GuessRow(guess)) != -1L
+    suspend fun clearGuesses() = review.clearGuesses()
+    suspend fun setWish(year: Int, id: Long?) {
+        if (id == null) review.removeWish(year) else review.save(WishRow(YearWish(year, id)))
+    }
     val earliest = eventDao.earliest()
 
     fun lastEnds(dayStart: Long) = eventDao.lastEnds(dayStart).map { rows ->
@@ -74,6 +87,7 @@ class TimeLogRepository(private val database: AppDatabase, private val scope: Co
         categoryId: Long,
         plan: OverlapPlan,
     ) = events.saveEventResolved(id, note, startAt, endAt, categoryId, plan)
+    suspend fun moveBoundary(pair: SharedBoundary, time: Long) = events.moveBoundary(pair, time)
     suspend fun deleteEvent(id: Long) = events.deleteEvent(id)
     suspend fun restoreEvent(event: Event) = events.restoreEvent(event)
     suspend fun undo(change: UndoSave) = events.undo(change)

@@ -31,7 +31,10 @@ data class DataTransferState(
 )
 
 /** SAF 流式导入导出。在 IO 线程校验一次，确认后提交同一份快照。 */
-class DataTransferViewModel(private val repository: TimeLogRepository) : ViewModel() {
+class DataTransferViewModel(
+    private val repository: TimeLogRepository,
+    private val onReplaced: () -> Unit,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(DataTransferState())
     val state: StateFlow<DataTransferState> = _state.asStateFlow()
@@ -80,6 +83,7 @@ class DataTransferViewModel(private val repository: TimeLogRepository) : ViewMod
         perform("导入（写入 0 条，跳过 0 条，失败 ${snapshot.events.size} 条，整批取消）") {
             val restore = io.github.huig7.shi.domain.usecase.RestoreBackupUseCase(repository)
             val result = restore(snapshot, mode) { AutomaticBackup.retainCurrent(context, repository) }
+            if (mode == ImportMode.REPLACE) withContext(Dispatchers.Main.immediate) { onReplaced() }
             DataTransferState(message = "写入 ${result.inserted} 条，跳过 ${result.skipped} 条，失败 0 条")
         }
     }
@@ -91,8 +95,8 @@ class DataTransferViewModel(private val repository: TimeLogRepository) : ViewMod
     }
 
     companion object {
-        fun factory(repository: TimeLogRepository): ViewModelProvider.Factory = viewModelFactory {
-            initializer { DataTransferViewModel(repository) }
+        fun factory(repository: TimeLogRepository, onReplaced: () -> Unit): ViewModelProvider.Factory = viewModelFactory {
+            initializer { DataTransferViewModel(repository, onReplaced) }
         }
     }
 }

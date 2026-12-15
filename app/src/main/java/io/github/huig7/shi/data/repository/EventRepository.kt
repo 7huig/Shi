@@ -1,5 +1,6 @@
 package io.github.huig7.shi.data.repository
 
+import io.github.huig7.shi.domain.model.SharedBoundary
 import androidx.room.withTransaction
 import io.github.huig7.shi.data.local.AppDatabase
 import io.github.huig7.shi.data.local.entity.EventEntity
@@ -114,6 +115,20 @@ internal class EventRepository(private val database: AppDatabase, private val re
             )
             result(id)
         }
+    }
+
+    /** 事务内复核整段区间，拒绝过期手势、新增重叠。 */
+    suspend fun moveBoundary(pair: SharedBoundary, time: Long): UndoSave? = database.withTransaction {
+        val rows = eventDao.getOverlapping(pair.before.startAt, pair.after.endAt, -1L)
+        if (rows.size != 2) return@withTransaction null
+        val (a, b) = rows
+        if (a.toDomain() != pair.before || b.toDomain() != pair.after) return@withTransaction null
+        val current = SharedBoundary.from(pair.before, pair.after)
+        if (current?.accepts(time) != true) return@withTransaction null
+        val now = System.currentTimeMillis()
+        val changed = listOf(a.copy(endAt = time, updatedAt = now), b.copy(startAt = time, updatedAt = now))
+        changed.forEach { eventDao.update(it) }
+        UndoSave(rows, changed, revision.get())
     }
 
     suspend fun deleteEvent(id: Long) {

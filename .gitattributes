@@ -18,3 +18,4 @@ githooks/* text eol=lf
 *.webp binary
 *.jks binary
 *.keystore binary
+*.wav binary

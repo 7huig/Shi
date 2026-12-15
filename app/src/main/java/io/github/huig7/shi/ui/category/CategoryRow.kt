@@ -160,7 +160,7 @@ internal fun CategoryRow(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Notifications,
-                    contentDescription = "目标与提醒",
+                    contentDescription = "分类计划",
                     modifier = Modifier.size(19.dp),
                     tint = if (hasPlan) {
                         MaterialTheme.colorScheme.primary

@@ -44,7 +44,7 @@ else:
     find("30 分钟", False)
     find("新建记录")
     find("未选择", False)
-    find("到现在")
+    find("现在")
     find("工作")
     find("取消")
     find("放弃修改")

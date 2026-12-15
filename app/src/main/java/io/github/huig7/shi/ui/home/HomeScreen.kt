@@ -1,5 +1,6 @@
 package io.github.huig7.shi.ui.home
 
+import io.github.huig7.shi.domain.model.SharedBoundary
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,6 +72,7 @@ fun TimelinePage(
     onEventClick: (Long) -> Unit,
     onEventLongClick: (Long) -> Unit,
     onFillGap: (Long, Long) -> Unit,
+    onMoveBoundary: (SharedBoundary, Long) -> Unit,
     onNewRecord: () -> Unit,
     onPlanRecord: (Long) -> Unit,
     snackbarHostState: SnackbarHostState,
@@ -95,6 +97,7 @@ fun TimelinePage(
                     onEventClick = onEventClick,
                     onEventLongClick = onEventLongClick,
                     onFillGap = onFillGap,
+                    onMoveBoundary = onMoveBoundary,
                     snackbarHostState = snackbarHostState,
                 )
             }
@@ -148,7 +151,7 @@ private fun EmptyTimeline(onNewRecord: () -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "还没有记录。",
+            text = "今天还没有记录",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -162,7 +165,7 @@ private fun EmptyTimeline(onNewRecord: () -> Unit) {
             ),
             modifier = Modifier.height(48.dp),
         ) {
-            Text("记录第一段", style = MaterialTheme.typography.labelLarge)
+            Text("记录第一段时间", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -178,6 +181,7 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
     onEventClick: (Long) -> Unit,
     onEventLongClick: (Long) -> Unit,
     onFillGap: (Long, Long) -> Unit,
+    onMoveBoundary: (SharedBoundary, Long) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
     val listState = rememberLazyListState()
@@ -214,7 +218,7 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
         if (canLoadMore) item(key = "previous") {
             TextButton(onClick = onOlder, modifier = Modifier.fillMaxWidth()) { Text("加载更早 30 天") }
         }
-        days.forEach { day ->
+        days.forEachIndexed { dayIndex, day ->
             stickyHeader(key = "day-${day.date}") {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     DayHeader(day = day, onDateClick = { pickerDate = day.date })
@@ -227,7 +231,17 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
                         segment.events.joinToString(",") { it.event.id.toString() }
                 },
             ) { index, segment ->
+                val zone = DateTimeFormat.zone()
+                // 恰好在午夜交接时，手柄放在次日第一行的 00:00 处。
+                fun boundaryAt(i: Int) = SharedBoundary.between(
+                    if (i == 0) days.getOrNull(dayIndex - 1)?.segments?.lastOrNull()
+                    else day.segments.getOrNull(i - 1),
+                    day.segments.getOrNull(i), zone,
+                )
                 TimelineSegmentRow(
+                    above = boundaryAt(index),
+                    below = boundaryAt(index + 1),
+                    onMoveBoundary = onMoveBoundary,
                     segment = segment,
                     onEventClick = onEventClick,
                     onEventLongClick = onEventLongClick,

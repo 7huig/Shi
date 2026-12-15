@@ -42,7 +42,7 @@ internal fun buildAnnualReportText(
             lines += "· ${usage.name} $percent%"
         }
     }
-    report.busiestMonth?.let { lines += "最忙的是 $it 月" }
+    report.busiestMonth?.let { lines += "记录用时最多的是 $it 月" }
     if (report.longestStreakDays >= 2) {
         lines += "连续 ${report.longestStreakDays} 天有记录"
     }

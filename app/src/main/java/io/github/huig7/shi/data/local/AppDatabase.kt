@@ -23,12 +23,14 @@ import java.util.UUID
         EventEntity::class,
         CategoryPlanEntity::class,
         FixedTimeEntity::class,
+        GuessRow::class, WishRow::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
+    abstract fun reviewDao(): ReviewDao
     abstract fun eventDao(): EventDao
     abstract fun categoryPlanDao(): CategoryPlanDao
     abstract fun fixedTimeDao(): FixedTimeDao
@@ -48,7 +50,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
-                    MIGRATION_12_13,
+                    MIGRATION_12_13, MIGRATION_13_14,
                 )
                 .addCallback(SeedCallback())
                 .build()

@@ -10,6 +10,10 @@ import io.github.huig7.shi.domain.annual.AnnualReport
 import io.github.huig7.shi.domain.annual.AnnualReportBuilder
 import io.github.huig7.shi.domain.model.TimelineEvent
 import io.github.huig7.shi.util.DateTimeFormat
+import io.github.huig7.shi.domain.annual.AnnualStories
+import io.github.huig7.shi.domain.annual.annualStories
+import io.github.huig7.shi.domain.model.TimeGuess
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -35,6 +39,12 @@ data class AnnualReportUiState(
     /** 有记录的年份，按从新到旧排列；不含未来年份。 */
     val availableYears: List<Int> = emptyList(),
     val report: AnnualReport? = null,
+    val stories: AnnualStories = AnnualStories(),
+    val guesses: List<Pair<TimeGuess, String>> = emptyList(),
+    val choices: Map<Long, String> = emptyMap(),
+    val wishId: Long? = null,
+    val wishName: String? = null,
+    val error: String? = null,
 ) {
     private val yearIndex: Int get() = availableYears.indexOf(year)
 
@@ -70,17 +80,40 @@ class AnnualReportViewModel(private val repository: TimeLogRepository) : ViewMod
         }
     }
 
-    val uiState: StateFlow<AnnualReportUiState> = combine(
+    private val error = MutableStateFlow<String?>(null)
+    fun dismissError() { error.value = null }
+    fun wish(year: Int, categoryId: Long?) {
+        viewModelScope.launch {
+            try {
+                repository.setWish(year, categoryId)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                error.value = "心愿保存失败，请重试"
+            }
+        }
+    }
+
+    private val reviews = combine(repository.guesses, repository.wishes) { guesses, wishes -> guesses to wishes }
+    private val content = combine(
         repository.timeline,
         repository.categoryTree,
         clock,
         requestedYear,
-    ) { events, tree, now, requested ->
+        reviews,
+    ) { events, tree, now, requested, (guesses, wishes) ->
         val zone = DateTimeFormat.zone()
         val currentYear = Instant.ofEpochMilli(now).atZone(zone).year
         val years = availableYears(events, zone, currentYear)
         val year = resolveYear(requested, years, currentYear)
+        val wish = wishes.find { it.year == year }
         AnnualReportUiState(
+            stories = annualStories(events, year, now, zone),
+            guesses = guesses.filter { LocalDate.ofEpochDay(it.weekDay + 3).year == year }
+                .map { it to tree.pathOf(it.categoryId) },
+            choices = tree.active().flatten().associate { it.first.category.id to tree.pathOf(it.first.category.id) },
+            wishId = wish?.categoryId,
+            wishName = wish?.let { tree.pathOf(it.categoryId) },
             isLoading = false,
             year = year,
             availableYears = years,
@@ -93,7 +126,9 @@ class AnnualReportViewModel(private val repository: TimeLogRepository) : ViewMod
             ),
         )
     }
-        // 年报聚合是全量计算，与统计页一样不放在主线程。
+    val uiState: StateFlow<AnnualReportUiState> = combine(content, error) { state, message ->
+        state.copy(error = message)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,

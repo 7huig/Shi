@@ -103,6 +103,7 @@ object PlanPromptBuilder {
                     fixedTimeId = fixed.id,
                     fixedTimeLeadMinutes = fixed.leadMinutes.coerceAtLeast(0),
                     fixedDone = fixedDone,
+                    fixedAt = fixedAt,
                     nowMillis = now,
                 )
             }

@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.huig7.shi"
         minSdk = 29
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.5.0"
+        versionCode = 20
+        versionName = "0.6.0"
     }
 
     signingConfigs {
@@ -39,6 +39,13 @@ android {
     }
 
     buildTypes {
+        // 独立体验包可与正式版共存，也保留 debug 原有的升级测试路径。
+        create("preview") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            matchingFallbacks += "debug"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true

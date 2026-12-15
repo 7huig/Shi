@@ -10,18 +10,29 @@ import io.github.huig7.shi.domain.model.ImportMode
 import io.github.huig7.shi.domain.model.LedgerSnapshot
 import io.github.huig7.shi.domain.model.legacyIdentity
 import io.github.huig7.shi.domain.model.legacyUuid
-import kotlinx.coroutines.flow.map
+import io.github.huig7.shi.data.local.GuessRow
+import io.github.huig7.shi.data.local.WishRow
+import kotlinx.coroutines.flow.first
 
 internal class BackupRepository(private val database: AppDatabase, private val revision: java.util.concurrent.atomic.AtomicLong) {
     private val eventDao = database.eventDao()
     private val categoryDao = database.categoryDao()
     private val plans = PlanRepository(database)
+    private val review = database.reviewDao()
+
+    private suspend fun restoreReview(snapshot: LedgerSnapshot, ids: Map<Long, Long>) {
+        snapshot.guesses.forEach { review.add(GuessRow(it.copy(categoryId = ids.getValue(it.categoryId)))) }
+        snapshot.wishes.forEach { review.merge(WishRow(it.copy(categoryId = ids.getValue(it.categoryId)))) }
+    }
+
     suspend fun snapshot(): LedgerSnapshot = database.withTransaction {
         LedgerSnapshot(
             exportedAt = System.currentTimeMillis(),
             categories = categoryDao.getAll().map { it.toExport() },
             events = eventDao.getAll().map { it.toExport() },
             plans = plans.exportAll(),
+            guesses = review.guesses().first(),
+            wishes = review.wishes().first(),
         )
     }
 
@@ -52,6 +63,8 @@ internal class BackupRepository(private val database: AppDatabase, private val r
 
         // 旧备份可能带着空的系统「未分类」，不再恢复它；被事件引用的系统分类则保留为普通分类。
         val usedCategoryIds = snapshot.events.mapTo(HashSet()) { it.categoryId }
+        snapshot.guesses.mapTo(usedCategoryIds) { it.categoryId }
+        snapshot.wishes.mapTo(usedCategoryIds) { it.categoryId }
         val idMap = mutableMapOf<Long, Long>()
         orderByDepth(snapshot.categories).forEach { category ->
             if (category.isSystem && category.id !in usedCategoryIds) return@forEach
@@ -69,12 +82,15 @@ internal class BackupRepository(private val database: AppDatabase, private val r
             idMap[category.id] = newId
         }
         insertImportedEvents(snapshot.events, idMap, skipExisting = false)
+        restoreReview(snapshot, idMap)
         plans.restore(snapshot.plans, idMap, overwrite = true)
     }
 
     private suspend fun restoreMerge(snapshot: LedgerSnapshot) {
         val existing = categoryDao.getAll().toMutableList()
         val usedCategoryIds = snapshot.events.mapTo(HashSet()) { it.categoryId }
+        snapshot.guesses.mapTo(usedCategoryIds) { it.categoryId }
+        snapshot.wishes.mapTo(usedCategoryIds) { it.categoryId }
         val idMap = mutableMapOf<Long, Long>()
 
         orderByDepth(snapshot.categories).forEach { category ->
@@ -112,6 +128,7 @@ internal class BackupRepository(private val database: AppDatabase, private val r
         }
         insertImportedEvents(snapshot.events, idMap, skipExisting = true)
         // 合并导入不覆盖本机已有的计划；只给新导入的分类补上备份里的计划。
+        restoreReview(snapshot, idMap)
         plans.restore(snapshot.plans, idMap, overwrite = false)
     }
 
@@ -174,7 +191,7 @@ internal class BackupRepository(private val database: AppDatabase, private val r
 
     suspend fun export(writer: java.io.Writer, digest: java.security.MessageDigest? = null) = database.withTransaction {
         val metadata = LedgerSnapshot(System.currentTimeMillis(), categoryDao.getAll().map { it.toExport() },
-            emptyList(), plans.exportAll())
+            emptyList(), plans.exportAll(), review.guesses().first(), review.wishes().first())
         io.github.huig7.shi.data.transfer.BackupStream.write(writer, metadata, digest) { cursor ->
             eventDao.batch(cursor).map { it.id to it.toExport() }
         }

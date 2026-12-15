@@ -1,5 +1,6 @@
 package io.github.huig7.shi.ui.home
 
+import io.github.huig7.shi.domain.model.SharedBoundary
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,6 +84,9 @@ fun TimelineSegmentRow(
     onFillGap: (() -> Unit)? = null,
     /** true 时把左侧时间垂直居中在上一段与本段的接缝上（首段保持顶部对齐）。 */
     centerTimeLabel: Boolean = true,
+    above: SharedBoundary? = null,
+    below: SharedBoundary? = null,
+    onMoveBoundary: (SharedBoundary, Long) -> Unit = { _, _ -> },
 ) {
     val height = rememberBlockHeight(segment)
     var labelHeightPx by remember { mutableIntStateOf(0) }
@@ -93,27 +97,30 @@ fun TimelineSegmentRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 6.dp),
+            .padding(horizontal = 24.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(modifier = Modifier.width(gutter).height(height)) {
+        Box(modifier = Modifier.width(gutter).height(height + 6.dp)) {
+            // 接缝位于两行之间，分别接收上下两半的拖动，避免越界绘制导致上半截点不到。
+            if (above != null) BoundaryGrip(above, true, onMoveBoundary)
+            if (below != null) BoundaryGrip(below, false, onMoveBoundary)
             Text(
                 text = DateTimeFormat.time(segment.startAt),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (above != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .onSizeChanged { labelHeightPx = it.height }
                     .then(
                         if (centerTimeLabel) {
                             Modifier.offset {
-                                IntOffset(0, -(gapHalfPx + labelHeightPx / 2))
+                                IntOffset(0, gapHalfPx - labelHeightPx / 2)
                             }
                         } else {
-                            Modifier.padding(top = 3.dp)
+                            Modifier.padding(top = 9.dp)
                         },
                     ),
             )
@@ -122,6 +129,7 @@ fun TimelineSegmentRow(
 
         val blockModifier = Modifier
             .weight(1f)
+            .padding(top = 6.dp)
             .height(height)
         if (segment.isUnrecorded) {
             // 空白时间只作为可点击的入口，不显示任何催促性的文案。

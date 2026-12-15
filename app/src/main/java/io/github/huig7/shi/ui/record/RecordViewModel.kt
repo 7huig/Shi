@@ -29,7 +29,20 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class RecordViewModel(private val repository: TimeLogRepository, private val handle: SavedStateHandle = SavedStateHandle()) : ViewModel() {
+class RecordViewModel(
+    private val repository: TimeLogRepository,
+    prefs: android.content.SharedPreferences,
+    handle: SavedStateHandle,
+) : ViewModel() {
+    private val estimates = EstimateBook(prefs)
+    val pendingEstimate = estimates.pending
+    fun cancelEstimate(estimate: ActivityEstimate) = estimates.clear(estimate)
+
+    fun beginEstimate(minutes: Int) {
+        val state = uiState.value
+        if (state.isEditing || !state.isReady || state.isSaving || state.isGapFill) return
+        estimates.begin(state.selectedCategoryId ?: return, minutes, state.note)
+    }
 
     private val _uiState = MutableStateFlow(RecordUiState())
     val uiState: StateFlow<RecordUiState> = _uiState.asStateFlow()
@@ -39,9 +52,13 @@ class RecordViewModel(private val repository: TimeLogRepository, private val han
     private var activeTarget: EditorTarget? = null
     private var sessionCounter = 0L
     private val saveEvent = SaveEventUseCase(repository)
+    private var savingEstimate: ActivityEstimate? = null
     private var pendingSave: SaveEventUseCase.Request? = null
 
-    private val undoResults = Channel<UndoSave>(Channel.BUFFERED)
+    fun restoreEstimate(estimate: ActivityEstimate) = estimates.restore(estimate)
+    fun ledgerReplaced() { pendingEstimate.value?.let(estimates::clear) }
+
+    private val undoResults = Channel<Pair<UndoSave, ActivityEstimate?>>(Channel.BUFFERED)
     val saves = undoResults.receiveAsFlow()
     private var original: Event? = null
     private val drafts = RecordDraft(handle, repository, viewModelScope, _uiState)
@@ -76,12 +93,25 @@ class RecordViewModel(private val repository: TimeLogRepository, private val han
             )
         }
         when (target) {
-            is EditorTarget.New -> if (drafts.draft != null) drafts.restoreDraft() else startNew(target, session)
+            is EditorTarget.New -> if (drafts.draft != null) drafts.restoreDraft(pendingEstimate.value) else startNew(target, session)
             is EditorTarget.Edit -> startEdit(target.eventId, session)
         }
     }
 
     private fun startNew(prefill: EditorTarget.New, session: Long) {
+        val estimate = pendingEstimate.value
+        if (estimate != null && !prefill.isGapFill && prefill.startAt == null &&
+            (prefill.categoryId == null || prefill.categoryId == estimate.categoryId)) {
+            val start = DateTimeFormat.toLocalDateTime(estimate.startAt)
+            val end = LocalDateTime.now(DateTimeFormat.zone()).withSecond(0).withNano(0)
+            updateSession(session) {
+                it.copy(estimate = estimate, selectedCategoryId = estimate.categoryId, note = estimate.note,
+                    startDate = start.toLocalDate(), startTime = start.toLocalTime(),
+                    endDate = end.toLocalDate(), endTime = end.toLocalTime(),
+                    isLoading = false, isReady = true)
+            }
+            return
+        }
         if (prefill.startAt != null && prefill.endAt != null && prefill.endAt > prefill.startAt) {
             val startLocal = DateTimeFormat.toLocalDateTime(prefill.startAt)
             val endLocal = DateTimeFormat.toLocalDateTime(prefill.endAt)
@@ -103,6 +133,13 @@ class RecordViewModel(private val repository: TimeLogRepository, private val han
             return
         }
         startNewNow(session, prefill.categoryId)
+    }
+
+    fun separateRecord() {
+        val state = uiState.value
+        if (state.estimate == null || state.isSaving || state.isDirty) return
+        _uiState.value = RecordUiState(tree = state.tree, isLoading = true)
+        startNewNow(++sessionCounter, null)
     }
 
     private fun startNewNow(session: Long, categoryId: Long?) {
@@ -277,6 +314,7 @@ class RecordViewModel(private val repository: TimeLogRepository, private val han
             return
         }
         val session = sessionCounter
+        savingEstimate = state.estimate?.takeIf { it.categoryId == categoryId }
         val pending = SaveEventUseCase.Request(
             session = session,
             id = state.eventId,
@@ -338,7 +376,10 @@ class RecordViewModel(private val repository: TimeLogRepository, private val han
     private fun handleSaveResult(result: SaveEventResult, session: Long) {
         when (result) {
             is SaveEventResult.Saved -> {
-                result.undo?.let { undoResults.trySend(it) }
+                val completed = savingEstimate
+                completed?.let(estimates::clear)
+                savingEstimate = null
+                result.undo?.let { undoResults.trySend(it to completed) }
                 drafts.clear()
                 pendingSave = null
                 updateSession(session) {
@@ -406,8 +447,8 @@ class RecordViewModel(private val repository: TimeLogRepository, private val han
     }
 
     companion object {
-        fun factory(repository: TimeLogRepository): ViewModelProvider.Factory = viewModelFactory {
-            initializer { RecordViewModel(repository, createSavedStateHandle()) }
+        fun factory(repository: TimeLogRepository, prefs: android.content.SharedPreferences): ViewModelProvider.Factory = viewModelFactory {
+            initializer { RecordViewModel(repository, prefs, createSavedStateHandle()) }
         }
     }
 }

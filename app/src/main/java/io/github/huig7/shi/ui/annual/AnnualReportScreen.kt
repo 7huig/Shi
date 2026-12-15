@@ -46,7 +46,7 @@ import io.github.huig7.shi.util.DateTimeFormat
 /**
  * 年度报告整屏浮层。
  *
- * 十个章节横向滑动：开场、总时长、年度称号、时间去向、月度节奏、记录习惯、
+ * 按数据选择章节，横向滑动：开场、总时长、年度称号、时间去向、月度节奏、记录习惯、
  * 年度之最、四季、同比与分享。每页只讲一件事，数据页可纵向滚动。
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -56,11 +56,30 @@ internal fun AnnualReportScreen(
     onClose: () -> Unit,
     onOlderYear: () -> Unit,
     onNewerYear: () -> Unit,
+    onWish: (Int, Long?) -> Unit,
+    onPlan: (Long) -> Unit,
+    onDismissError: () -> Unit,
 ) {
     val context = LocalContext.current
     val report = state.report
     val persona = remember(report) { report?.let(::annualPersona) }
-    val pagerState = rememberPagerState(pageCount = { AnnualReportPage.entries.size })
+    val pages = AnnualReportPage.entries.filter { page ->
+        when (page) {
+            AnnualReportPage.POCKET -> state.stories.smallCount >= 2 || state.stories.mostFrequent != null
+            AnnualReportPage.RETURN -> state.stories.comeback != null
+            AnnualReportPage.MOMENTS -> state.stories.moments.isNotEmpty()
+            AnnualReportPage.SENSE -> state.guesses.isNotEmpty()
+            AnnualReportPage.COMPARISON -> report?.totalDeltaRatio != null
+            AnnualReportPage.WISH -> state.choices.isNotEmpty()
+            else -> true
+        }
+    }
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+    if (state.error != null) androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismissError,
+        text = { Text(state.error) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismissError) { Text("关闭") } },
+    )
     var showSharePreview by remember(state.year) { mutableStateOf(false) }
 
     // 换年份回到第一页，避免停留在上一年的「结尾」。
@@ -91,9 +110,9 @@ internal fun AnnualReportScreen(
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.weight(1f),
-                    key = { AnnualReportPage.entries[it].name },
+                    key = { pages[it].name },
                 ) { index ->
-                    when (AnnualReportPage.entries[index]) {
+                    when (pages[index]) {
                         AnnualReportPage.COVER -> AnnualCoverPage(report)
                         AnnualReportPage.TOTAL -> AnnualTotalPage(report)
                         AnnualReportPage.PERSONA -> AnnualPersonaPage(report, persona!!)
@@ -103,6 +122,11 @@ internal fun AnnualReportScreen(
                         AnnualReportPage.SUPERLATIVES -> AnnualSuperlativesPage(report)
                         AnnualReportPage.SEASONS -> AnnualSeasonsPage(report)
                         AnnualReportPage.COMPARISON -> AnnualComparisonPage(report)
+                        AnnualReportPage.POCKET -> PocketPage(state.stories)
+                        AnnualReportPage.RETURN -> state.stories.comeback?.let { ReturnPage(it) }
+                        AnnualReportPage.MOMENTS -> MomentsPage(state)
+                        AnnualReportPage.SENSE -> SensePage(state)
+                        AnnualReportPage.WISH -> WishPage(state, { onWish(state.year, it) }, onPlan)
                         AnnualReportPage.SHARE -> AnnualSharePage(
                             report = report,
                             persona = persona!!,
@@ -113,7 +137,7 @@ internal fun AnnualReportScreen(
                 }
                 PagerDots(
                     current = pagerState.currentPage,
-                    count = AnnualReportPage.entries.size,
+                    count = pages.size,
                 )
             }
         }

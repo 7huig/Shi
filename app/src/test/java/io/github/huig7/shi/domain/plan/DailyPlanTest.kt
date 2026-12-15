@@ -59,9 +59,21 @@ class DailyPlanTest : StatisticsTestFixtures() {
         assertEquals(2, cards.size)
         val elapsed = cards.single { it.kind == PlanPromptKind.ELAPSED }
         assertFalse(elapsed.due)
-        assertEquals("1天3小时前", elapsedText(elapsed.lastEndAt, nowMillis))
-        assertEquals("从未记录", elapsedText(null, nowMillis))
+        assertEquals("距上次 1 天 3 小时", elapsedText(elapsed.lastEndAt, nowMillis))
+        assertEquals("暂无记录", elapsedText(null, nowMillis))
         assertEquals("刚刚", elapsedText(nowMillis, nowMillis))
+    }
+
+    @Test
+    fun historyFillsTheSameWholeMinutesAsShown() {
+        fun rounded(ms: Long) = io.github.huig7.shi.ui.plan.historyMinutes(ms)
+        assertEquals(1, rounded(1))
+        assertEquals(42, rounded(42 * 60000L + 29999))
+        assertEquals(43, rounded(42 * 60000L + 30000))
+        for (minutes in listOf(5, 61, 120, 4320, 10080)) {
+            val unit = IntervalUnit.forMinutes(minutes)
+            assertEquals(minutes, unit.toMinutes((minutes / unit.minutes).toString()))
+        }
     }
 
     @Test
