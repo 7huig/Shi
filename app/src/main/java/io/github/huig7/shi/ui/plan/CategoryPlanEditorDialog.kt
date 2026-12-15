@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -45,7 +44,7 @@ import androidx.compose.ui.unit.sp
 import io.github.huig7.shi.ui.record.TimePickerDialog
 import java.time.LocalTime
 
-/** 单个分类的计划编辑弹窗：四块配置都单独开关，互不影响。 */
+/** 单个分类的计划编辑弹窗：五项配置都单独开关，互不影响。 */
 @Composable
 internal fun CategoryPlanEditorDialog(
     editor: CategoryPlanEditor,
@@ -54,18 +53,20 @@ internal fun CategoryPlanEditorDialog(
     onSave: () -> Unit,
 ) {
     // 0 表示没有打开时间选择器；数据库里的固定时间 id 都是正数，新建草稿是负数。
-    var pickerKey by rememberSaveable(editor.categoryId) { mutableStateOf(0L) }
+    var pickerKey by rememberSaveable(editor.categoryId) { androidx.compose.runtime.mutableLongStateOf(0L) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
                 Text(editor.categoryName)
-                Text(
-                    text = editor.categoryPath,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (editor.categoryPath != editor.categoryName) {
+                    Text(
+                        text = editor.categoryPath,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         text = {
@@ -91,6 +92,15 @@ internal fun CategoryPlanEditorDialog(
                     onCheckedChange = viewModel::setGoalEnabled,
                 )
                 if (editor.goalEnabled) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(false, true).forEach { limit ->
+                            FilterChip(
+                                selected = editor.dailyLimit == limit,
+                                onClick = { viewModel.setDailyLimit(limit) },
+                                label = { Text(if (limit) "上限" else "下限") },
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = editor.goalMinutes,
                         onValueChange = viewModel::setGoalMinutes,
@@ -99,18 +109,16 @@ internal fun CategoryPlanEditorDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.width(140.dp),
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(15, 30, 60).forEach { preset ->
-                            FilterChip(
-                                selected = editor.goalMinutes.toIntOrNull() == preset,
-                                onClick = { viewModel.setGoalMinutes(preset.toString()) },
-                                label = { Text("$preset", fontSize = 11.sp) },
-                            )
-                        }
-                    }
+                    Text(
+                        if (editor.dailyLimit) "超过后每天提醒一次，不占用分配额度" else "子分类的投入也计入父分类",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
                 }
-
+                if (editor.allocation.isNotEmpty()) {
+                    Text(editor.allocation, style = MaterialTheme.typography.bodySmall)
+                }
+                editor.budgetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 4.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
@@ -157,26 +165,40 @@ internal fun CategoryPlanEditorDialog(
                     onCheckedChange = viewModel::setIntervalEnabled,
                 )
                 if (editor.intervalEnabled) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = editor.intervalMinutes,
-                            onValueChange = viewModel::setIntervalMinutes,
-                            label = { Text("间隔分钟") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(120.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedTextField(
-                            value = editor.intervalLabel,
-                            onValueChange = viewModel::setIntervalLabel,
-                            label = { Text("待办名称（默认分类名）") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IntervalUnit.entries.forEach { unit ->
+                            FilterChip(
+                                selected = editor.intervalUnit == unit,
+                                onClick = { viewModel.setIntervalUnit(unit) },
+                                label = { Text(unit.label) },
+                            )
+                        }
                     }
+                    OutlinedTextField(
+                        value = editor.intervalValue,
+                        onValueChange = viewModel::setIntervalValue,
+                        label = { Text("每隔（${editor.intervalUnit.label}）") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = editor.intervalLabel,
+                        onValueChange = viewModel::setIntervalLabel,
+                        label = { Text("待办名称（默认分类名）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                PlanToggleRow(
+                    title = "间隔未办",
+                    checked = editor.showElapsed,
+                    onCheckedChange = viewModel::setShowElapsed,
+                )
+                if (editor.showElapsed) {
+                    Text("显示距上次结束过了多久，不催办", style = MaterialTheme.typography.bodySmall)
+                }
                 editor.error?.let { message ->
                     Text(
                         text = message,
@@ -188,7 +210,7 @@ internal fun CategoryPlanEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onSave) {
+            TextButton(onClick = onSave, enabled = editor.budgetError == null) {
                 Text("保存")
             }
         },

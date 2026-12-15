@@ -1,16 +1,13 @@
 package io.github.huig7.shi.ui.stats
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +67,7 @@ fun StatisticsScreen(
     var showRangePicker by remember { mutableStateOf(false) }
     // 窗口或下钻层级改变时立即回到总览；普通数据刷新保留当前选中。
     var selectedRingPath by remember(state.window, state.focusPath) {
-        mutableStateOf<List<Int>?>(null)
+        mutableStateOf<List<Long>?>(null)
     }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -89,7 +85,6 @@ fun StatisticsScreen(
             .verticalScroll(rememberScrollState())
             .padding(top = 4.dp, bottom = 16.dp),
     ) {
-        CategoryHeatmapSection(heatmaps = state.heatmaps)
         ModeSelector(
             mode = state.mode,
             onModeSelected = onModeSelected,
@@ -117,7 +112,7 @@ fun StatisticsScreen(
             summary == null -> Unit
             summary.totalMillis <= 0L -> EmptyStats()
             else -> {
-                val segments = remember(summary) { buildRingSegments(summary.roots) }
+                val segments = remember(summary) { buildRingSegments(summary.roots, summary.totalMillis) }
                 val selectedSegment = selectedRingPath?.let { path ->
                     segments.firstOrNull { it.path == path }
                 }
@@ -136,15 +131,16 @@ fun StatisticsScreen(
                     DrillEmptyHint()
                 } else {
                     summary.roots.forEachIndexed { index, root ->
+                        val key = root.categoryId.takeIf { it > 0 } ?: -(index + 1L)
                         val drillable = canDrillFurther && root.children.isNotEmpty()
                         CategoryUsageRow(
                             usage = root,
                             totalMillis = summary.totalMillis,
                             riseColor = riseColor,
                             fallColor = fallColor,
-                            selected = selectedSegment?.path?.firstOrNull() == index,
+                            selected = selectedSegment?.path?.firstOrNull() == key,
                             onSelect = {
-                                val rootPath = listOf(index)
+                                val rootPath = listOf(key)
                                 selectedRingPath = if (selectedRingPath == rootPath) null else rootPath
                             },
                             onDrill = if (drillable) onCategoryDrilled else null,
@@ -153,6 +149,7 @@ fun StatisticsScreen(
                 }
             }
         }
+        CategoryHeatmapSection(state.heatmaps)
     }
 
     if (showRangePicker) {

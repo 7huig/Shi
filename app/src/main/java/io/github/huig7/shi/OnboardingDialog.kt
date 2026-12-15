@@ -31,7 +31,7 @@ internal fun OnboardingDialog(onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OnboardingLine("1", "点右下角 + 记一笔；长按 + 是快速记录。")
+                OnboardingLine("1", "点右下角 + 记一段，时间自动接续。")
                 OnboardingLine("2", "点虚线占位，可以记录那段时间；不记也没关系。")
                 OnboardingLine("3", "左右滑动，或点「時計」查看统计。")
             }

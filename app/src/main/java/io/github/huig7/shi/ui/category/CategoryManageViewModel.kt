@@ -1,5 +1,6 @@
 package io.github.huig7.shi.ui.category
 
+import io.github.huig7.shi.domain.plan.BudgetException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -172,6 +173,8 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
                 }
             } catch (error: CancellationException) {
                 throw error
+            } catch (e: BudgetException) {
+                transient.update { it.copy(message = e.message) }
             } catch (_: Exception) {
                 // 保留编辑器内容，允许直接重试。
                 transient.update { it.copy(message = "保存失败，请重试") }
@@ -188,6 +191,21 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
                 throw error
             } catch (_: Exception) {
                 transient.update { it.copy(message = "排序失败，请重试") }
+            }
+        }
+    }
+
+    fun archive(node: CategoryNode) {
+        viewModelScope.launch {
+            try {
+                repository.archive(node.category.id, !node.category.archived)
+                transient.update { it.copy(message = if (node.category.archived) "已取消归档" else "已归档，历史记录保留") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BudgetException) {
+                transient.update { it.copy(message = e.message) }
+            } catch (e: Exception) {
+                transient.update { it.copy(message = "操作失败，请至少保留一个可用的顶层分类") }
             }
         }
     }

@@ -6,4 +6,5 @@ data class Category(
     val parentId: Long?,
     val sortOrder: Int,
     val colorHex: Long,
+    val archived: Boolean = false,
 )

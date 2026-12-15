@@ -5,17 +5,19 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.huig7.shi.data.repository.SearchFilter
+import io.github.huig7.shi.data.repository.SearchPage
 import io.github.huig7.shi.data.repository.TimeLogRepository
 import io.github.huig7.shi.domain.model.CategoryTree
-import io.github.huig7.shi.domain.model.TimelineEvent
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 
@@ -36,29 +38,41 @@ class SearchViewModel(private val repository: TimeLogRepository) : ViewModel() {
         initialValue = CategoryTree(),
     )
 
-    /** 输入停顿 250ms 后再查询，避免每敲一个字都打一次数据库；只选分类时立即刷新。 */
-    val results: StateFlow<List<TimelineEvent>> = combine(
-        _query.debounce(SEARCH_DEBOUNCE_MILLIS),
-        _selectedCategoryId,
-    ) { query, categoryId ->
-        query.trim() to categoryId
-    }
-        .flatMapLatest { (query, categoryId) ->
-            repository.searchEvents(query, categoryId)
+    private val filters = MutableStateFlow(SearchFilter())
+    val filter = filters.asStateFlow()
+
+    val page = filters.flatMapLatest { filter ->
+        flow {
+            if (!filter.empty) {
+                if (filter.limit <= 60) emit(SearchPage(loading = true))
+                if (filter.limit <= 60 && filter.query.isNotBlank()) kotlinx.coroutines.delay(250)
+            }
+            emitAll(repository.search(filter))
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
-        )
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchPage())
 
     fun onQueryChange(value: String) {
         _query.value = value
+        filters.update { it.copy(query = value, limit = 60) }
     }
 
     fun onCategorySelected(categoryId: Long?) {
         _selectedCategoryId.value = categoryId
+        filters.update { it.copy(category = categoryId, limit = 60) }
     }
+
+    fun dates(first: LocalDate?, last: LocalDate?) {
+        val zone = ZoneId.systemDefault()
+        filters.update {
+            it.copy(from = first?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE,
+                until = last?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE,
+                limit = 60)
+        }
+    }
+
+    fun sort() { filters.update { it.copy(longest = !it.longest, limit = 60) } }
+    fun more() { filters.update { it.copy(limit = it.limit + 60) } }
 
     companion object {
         private const val SEARCH_DEBOUNCE_MILLIS = 250L

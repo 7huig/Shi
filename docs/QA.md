@@ -2,7 +2,13 @@
 
 [← 返回 README](../README.md)
 
-## 手动验收清单
+## 0.5.0 验证
+
+见 [计划、备份与升级检查](upgrade-0.5.md)。
+
+早期开发构建的验收细节见[开发版测试记录](preview-validation.md)。
+
+## 0.4.1 历史手动验收清单
 
 以下均在 API 31 Pixel 6 模拟器（1080×2400）上使用 debug 包实际点按验证；release 包另做 R8 构建与签名校验。
 
@@ -61,9 +67,9 @@
 
 是的。AndroidManifest 中没有任何 `uses-permission`（包括 `INTERNET`），代码里也没有网络请求。导入 / 导出走系统文件选择器（SAF），不申请存储权限。
 
-### 为什么 targetSdk 还是 31？
+### 当前支持哪些 Android 版本？
 
-这是一个自用为主的项目，targetSdk 31 在 Android 10–16 上都能正常侧载安装和运行。若要上架 Google Play，需要按商店政策升级到 API 36 并重新验证行为变更；欢迎提 PR。
+源码 minSdk 29，targetSdk 36。模拟器验证环境为 Android 12（API 31）。
 
 ### 包名为什么是 `io.github.huig7.shi`？
 
@@ -88,13 +94,13 @@ keyPassword=你的密码
 
 ### 怎么跑测试？有 UI 测试吗？
 
-目前只有 JVM 单元测试，覆盖时间分块、重叠求解、统计、分类计划与热力图、旧备份 UUID、三级分类级联、分类跨层级移动、搜索筛选、分类删除与数据库迁移、展开可见性与拖拽落点数学等纯逻辑：
+项目包含 JVM 单元测试，覆盖时间分块、重叠求解、统计、分类计划与热力图、旧备份 UUID、三级分类级联、分类跨层级移动、搜索筛选、分类删除与数据库迁移、展开可见性与拖拽落点数学等纯逻辑：
 
 ```bash
 ./gradlew testDebugUnitTest
 ```
 
-共 203 例（Migration 10 + CategoryDeletion 6 + CategoryPlanRepository 7 + SearchEvents 3 + TransferJson 25 + AnnualReport 20 + AnnualReportNarrative 6 + AnnualReportShare 4 + CategoryCascade 8 + CategoryReparent 9 + CategoryVisibility 7 + LegacyEventUuid 3 + OverlapResolver 12 + PlanPromptBuilder 16 + CategoryHeatmap 5 + Statistics 39 + TimelineBuilder 8 + DragMath 15）。没有 instrumentation / Compose UI 测试，交互验收依赖上面的手动清单。
+旧版共 203 例（Migration 10 + CategoryDeletion 6 + CategoryPlanRepository 7 + SearchEvents 3 + TransferJson 25 + AnnualReport 20 + AnnualReportNarrative 6 + AnnualReportShare 4 + CategoryCascade 8 + CategoryReparent 9 + CategoryVisibility 7 + LegacyEventUuid 3 + OverlapResolver 12 + PlanPromptBuilder 16 + CategoryHeatmap 5 + Statistics 39 + TimelineBuilder 8 + DragMath 15）。新版补充了基于 ADB 和 UI Automator 的升级流程回归脚本。
 
 ### 图标是用什么做的？字体许可？
 

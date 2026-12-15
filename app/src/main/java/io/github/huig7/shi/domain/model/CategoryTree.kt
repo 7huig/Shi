@@ -21,6 +21,12 @@ data class CategoryTree(
         map
     }
 
+    fun active(): CategoryTree {
+        fun visible(nodes: List<CategoryNode>): List<CategoryNode> =
+            nodes.filterNot { it.category.archived }.map { it.copy(children = visible(it.children)) }
+        return CategoryTree(visible(roots))
+    }
+
     fun find(id: Long): CategoryNode? = nodesById[id]
 
     /** 自根到 [id]（含）的分类链；找不到时返回空列表。 */

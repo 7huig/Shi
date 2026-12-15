@@ -1,6 +1,5 @@
 package io.github.huig7.shi.ui.data
 
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -27,7 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,7 +34,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.huig7.shi.data.transfer.AutomaticBackup
 import io.github.huig7.shi.domain.model.ImportMode
+import io.github.huig7.shi.domain.model.LedgerSnapshot
 import io.github.huig7.shi.util.DateTimeFormat
 
 /** 打开 SAF 文件选择器时接受的 MIME：不同文件管理器对 .json 的声明不一致，多给几个。 */
@@ -56,8 +57,9 @@ fun DataTransferSection(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
-    var showImportChooser by remember { mutableStateOf(false) }
+    val directory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        if (it != null) viewModel.auto(context.applicationContext, it)
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -68,10 +70,7 @@ fun DataTransferSection(
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri != null) {
-            pendingImportUri = uri
-            showImportChooser = true
-        }
+        if (uri != null) viewModel.preview(context.applicationContext, uri)
     }
 
     Column(
@@ -111,6 +110,23 @@ fun DataTransferSection(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (AutomaticBackup.recovery(context).exists()) {
+            TextButton(enabled = !state.busy, onClick = { viewModel.preview(context.applicationContext, null) }) {
+                Text("查看上次覆盖前的快照")
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("每日自动备份 · " + AutomaticBackup.status(context))
+        Text("首次选择目录即备份，之后由系统择时执行。同一目录 24 小时内或数据未变时跳过。保留最近 5 份明文 JSON，含备注。关闭后已有文件保留。",
+            style = MaterialTheme.typography.bodySmall)
+        Row {
+            TextButton(enabled = !state.busy, onClick = { directory.launch(null) }) { Text("选择目录") }
+            if (AutomaticBackup.status(context) != "未开启") {
+                TextButton(enabled = !state.busy, onClick = { viewModel.auto(context.applicationContext, null) }) {
+                    Text("关闭自动备份")
+                }
+            }
+        }
         state.message?.let { message ->
             Spacer(Modifier.height(12.dp))
             Text(
@@ -125,19 +141,8 @@ fun DataTransferSection(
         }
     }
 
-    if (showImportChooser) {
-        ImportModeDialog(
-            onDismiss = {
-                showImportChooser = false
-                pendingImportUri = null
-            },
-            onSelect = { mode ->
-                val uri = pendingImportUri
-                showImportChooser = false
-                pendingImportUri = null
-                if (uri != null) viewModel.import(context, uri, mode)
-            },
-        )
+    state.preview?.let { snapshot ->
+        ImportModeDialog(snapshot, state.span, viewModel::dismiss) { viewModel.restore(context.applicationContext, it) }
     }
 }
 
@@ -180,14 +185,31 @@ private fun TransferButton(
 
 @Composable
 private fun ImportModeDialog(
+    snapshot: LedgerSnapshot,
+    span: String,
     onDismiss: () -> Unit,
     onSelect: (ImportMode) -> Unit,
 ) {
+    var confirm by rememberSaveable(snapshot.exportedAt) { mutableStateOf(false) }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("覆盖本机全部数据？") },
+            text = { Text("将替换分类、记录和计划，覆盖前自动保留一份本机恢复快照。") },
+            confirmButton = { TextButton(onClick = { onSelect(ImportMode.REPLACE) }) { Text("确认覆盖") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("返回") } },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("导入数据") },
         text = {
             Column {
+                if (snapshot.exportedAt > 0) Text("备份日期 " + DateTimeFormat.isoDate(snapshot.exportedAt))
+                Text("${snapshot.categories.size} 个分类 · ${snapshot.events.size} 条记录 · ${snapshot.plans.size} 个计划")
+                if (span.isNotEmpty()) Text(span)
+                Spacer(Modifier.height(10.dp))
                 ImportModeOption(
                     title = "合并导入",
                     description = "保留现有数据，复用同名同父分类，跳过已导入事件。",
@@ -197,9 +219,9 @@ private fun ImportModeDialog(
                 Spacer(Modifier.height(10.dp))
                 ImportModeOption(
                     title = "覆盖导入",
-                    description = "清空现有全部记录后导入，此操作无法撤销。",
+                    description = "替换现有数据，保留覆盖前的快照。",
                     warning = true,
-                    onClick = { onSelect(ImportMode.REPLACE) },
+                    onClick = { confirm = true },
                 )
             }
         },

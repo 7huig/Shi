@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.combine
  * 从 [TimeLogRepository] 拆出来，避免记录仓库继续膨胀；计划主表只有一份配置，
  * 固定时间有多条，放在 `fixed_time` 表里，由这里组合成 domain 对象。
  */
-internal class CategoryPlanStore(private val database: AppDatabase) {
+internal class PlanRepository(private val database: AppDatabase) {
 
     private val dao = database.categoryPlanDao()
     private val fixedTimeDao = database.fixedTimeDao()
@@ -45,7 +45,8 @@ internal class CategoryPlanStore(private val database: AppDatabase) {
      */
     suspend fun save(plan: CategoryPlan, now: Long): CategoryPlan = database.withTransaction {
         val heatmapEnabled = plan.heatmapEnabled
-        val goalMinutes = plan.dailyGoalMinutes.coerceIn(0, MAX_DAILY_GOAL_MINUTES)
+        require(plan.dailyGoalMinutes in 0..MAX_DAILY_GOAL_MINUTES) { "每日时长不能超过 24 小时" }
+        val goalMinutes = plan.dailyGoalMinutes
         val fixedTimes = sanitizeFixedTimes(plan.fixedTimes)
         val intervalMinutes = plan.intervalMinutes
             ?.takeIf { it > 0 }
@@ -53,7 +54,7 @@ internal class CategoryPlanStore(private val database: AppDatabase) {
         val intervalLabel = plan.intervalLabel?.trim()?.ifEmpty { null }
 
         if (
-            !heatmapEnabled &&
+            !heatmapEnabled && !plan.showElapsed &&
             goalMinutes == 0 &&
             fixedTimes.isEmpty() &&
             intervalMinutes == null
@@ -76,12 +77,16 @@ internal class CategoryPlanStore(private val database: AppDatabase) {
             categoryId = plan.categoryId,
             heatmapEnabled = heatmapEnabled,
             dailyGoalMinutes = goalMinutes,
+            dailyLimit = goalMinutes > 0 && plan.dailyLimit,
+            showElapsed = plan.showElapsed,
             intervalMinutes = intervalMinutes ?: 0,
             intervalLabel = intervalLabel,
             nextReminderAt = nextReminderAt,
             updatedAt = now,
         )
+        val previous = database.budget()
         dao.upsert(entity)
+        database.checkBudget(previous)
 
         fixedTimeDao.deleteByCategory(plan.categoryId)
         val inserted = fixedTimes.map { fixed ->
@@ -132,6 +137,8 @@ internal class CategoryPlanStore(private val database: AppDatabase) {
                     categoryId = targetId,
                     heatmapEnabled = plan.heatmapEnabled,
                     dailyGoalMinutes = plan.dailyGoalMinutes,
+                    dailyLimit = plan.dailyLimit,
+                    showElapsed = plan.showElapsed,
                     intervalMinutes = plan.intervalMinutes,
                     intervalLabel = plan.intervalLabel,
                     nextReminderAt = plan.nextReminderAt,
@@ -171,6 +178,8 @@ internal class CategoryPlanStore(private val database: AppDatabase) {
             categoryId = categoryId,
             heatmapEnabled = heatmapEnabled,
             dailyGoalMinutes = dailyGoalMinutes,
+            dailyLimit = dailyLimit,
+            showElapsed = showElapsed,
             fixedTimes = times
                 .sortedBy { it.minuteOfDay }
                 .map { fixed ->
@@ -191,6 +200,8 @@ internal class CategoryPlanStore(private val database: AppDatabase) {
             categoryId = categoryId,
             heatmapEnabled = heatmapEnabled,
             dailyGoalMinutes = dailyGoalMinutes,
+            dailyLimit = dailyLimit,
+            showElapsed = showElapsed,
             fixedTimes = times
                 .sortedBy { it.minuteOfDay }
                 .map { fixed ->

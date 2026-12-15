@@ -104,7 +104,7 @@ private fun PlanPromptCard(
     width: Dp,
     onRecord: () -> Unit,
 ) {
-    val accent = Color(prompt.colorHex)
+    val accent = if (prompt.dailyLimit && prompt.due) MaterialTheme.colorScheme.error else Color(prompt.colorHex)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Surface(
         modifier = Modifier
@@ -187,9 +187,16 @@ private fun GoalProgress(prompt: PlanPrompt, accent: Color, modifier: Modifier =
 }
 
 private fun detailText(prompt: PlanPrompt): String = when (prompt.kind) {
-    PlanPromptKind.GOAL ->
-        shortDuration(prompt.goalDoneMillis) + " / " + shortDuration(prompt.goalTargetMillis)
-
+    PlanPromptKind.GOAL -> {
+        val done = compactTime(prompt.goalDoneMillis)
+        val target = compactTime(prompt.goalTargetMillis)
+        when {
+            !prompt.dailyLimit -> "$done / $target"
+            prompt.due -> "$done · 超出" + compactTime(prompt.goalDoneMillis - prompt.goalTargetMillis)
+            else -> "$done / 上限$target"
+        }
+    }
+    PlanPromptKind.ELAPSED -> elapsedText(prompt.lastEndAt, prompt.nowMillis)
     PlanPromptKind.FIXED_TIME -> {
         val minute = prompt.fixedTimeMinuteOfDay ?: 0
         "%02d:%02d".format(minute / 60, minute % 60)
@@ -207,5 +214,22 @@ private fun detailText(prompt: PlanPrompt): String = when (prompt.kind) {
     }
 }
 
-private fun shortDuration(millis: Long): String =
-    if (millis <= 0L) "0 分钟" else DateTimeFormat.durationText(millis)
+private fun compactTime(millis: Long): String {
+    if (millis in 1L until 60_000L) return "不足1分"
+    val minutes = (millis + 30_000L) / 60_000L
+    return if (minutes < 60) "${minutes}分" else
+        "${minutes / 60}时" + if (minutes % 60 == 0L) "" else "${minutes % 60}分"
+}
+
+internal fun elapsedText(last: Long?, now: Long): String {
+    if (last == null) return "从未记录"
+    val minutes = (now - last).coerceAtLeast(0) / 60_000
+    val hours = minutes / 60
+    val days = hours / 24
+    return when {
+        days > 0 -> "${days}天" + (if (hours % 24 > 0) "${hours % 24}小时" else "") + "前"
+        hours > 0 -> "${hours}小时" + (if (minutes % 60 > 0) "${minutes % 60}分" else "") + "前"
+        minutes > 0 -> "${minutes}分钟前"
+        else -> "刚刚"
+    }
+}

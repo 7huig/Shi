@@ -15,6 +15,8 @@ data class CategoryPlan(
     val intervalMinutes: Int? = null,
     val intervalLabel: String? = null,
     val nextReminderAt: Long? = null,
+    val dailyLimit: Boolean = false,
+    val showElapsed: Boolean = false,
 ) {
     val hasDailyGoal: Boolean get() = dailyGoalMinutes > 0
 
@@ -23,7 +25,7 @@ data class CategoryPlan(
     val hasInterval: Boolean get() = intervalMinutes != null && intervalMinutes > 0
 
     val hasAnySetting: Boolean
-        get() = heatmapEnabled || hasDailyGoal || hasFixedTime || hasInterval
+        get() = heatmapEnabled || hasDailyGoal || hasFixedTime || hasInterval || showElapsed
 
     /** 每日时长对应的毫秒数，供进度条和进度文案共用。 */
     val dailyGoalMillis: Long get() = dailyGoalMinutes.coerceAtLeast(0) * 60_000L
@@ -46,7 +48,7 @@ data class FixedTimePlan(
 )
 
 /** 首页静态提示的三种来源。 */
-enum class PlanPromptKind { GOAL, FIXED_TIME, INTERVAL }
+enum class PlanPromptKind { GOAL, FIXED_TIME, INTERVAL, ELAPSED }
 
 /**
  * 首页「今日提示」的一条卡片数据。
@@ -80,11 +82,14 @@ data class PlanPrompt(
     val intervalMinutes: Int? = null,
     /** 生成这条提示时的「现在」，用来计算固定时间还剩几分钟。 */
     val nowMillis: Long = 0L,
+    val dailyLimit: Boolean = false,
+    val lastEndAt: Long? = null,
 ) {
     /** LazyRow 的稳定 key：同一分类可以有多个固定时间。 */
     val key: String
         get() = when (kind) {
             PlanPromptKind.GOAL -> "goal-$categoryId"
+            PlanPromptKind.ELAPSED -> "elapsed-$categoryId"
             PlanPromptKind.INTERVAL -> "interval-$categoryId"
             PlanPromptKind.FIXED_TIME ->
                 "fixed-$categoryId-${fixedTimeId ?: fixedTimeMinuteOfDay}"

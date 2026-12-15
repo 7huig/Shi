@@ -114,6 +114,8 @@ class CategoryPlanRepositoryTest {
                     categoryId = categoryId,
                     heatmapEnabled = true,
                     dailyGoalMinutes = 45,
+                    dailyLimit = true,
+                    showElapsed = true,
                     fixedTimes = listOf(
                         FixedTimePlan(minuteOfDay = 22 * 60, label = "拉伸", leadMinutes = 10),
                     ),
@@ -128,6 +130,7 @@ class CategoryPlanRepositoryTest {
             val restored = repository.getCategoryPlan(categoryId)!!
             assertEquals(saved.heatmapEnabled, restored.heatmapEnabled)
             assertEquals(saved.dailyGoalMinutes, restored.dailyGoalMinutes)
+            assertTrue(restored.dailyLimit && restored.showElapsed)
             assertEquals(
                 saved.fixedTimes.map { it.copy(id = 0L) },
                 restored.fixedTimes.map { it.copy(id = 0L) },
@@ -209,6 +212,44 @@ class CategoryPlanRepositoryTest {
             assertNull(repository.getCategoryPlan(first))
             assertTrue(db.categoryPlanDao().getAll().isEmpty())
             assertTrue(db.fixedTimeDao().getAll().isEmpty())
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun rejectsBudgetGrowthAndRollsBack() = runBlocking {
+        val db = database()
+        try {
+            val a = addCategory(db, "工作")
+            val b = addCategory(db, "生活")
+            val repo = TimeLogRepository(db)
+            repo.saveCategoryPlan(CategoryPlan(a, dailyGoalMinutes = 900))
+            repo.saveCategoryPlan(CategoryPlan(b, dailyGoalMinutes = 540))
+            val error = runCatching { repo.saveCategoryPlan(CategoryPlan(b, dailyGoalMinutes = 541)) }.exceptionOrNull()
+            assertTrue(error?.message.orEmpty().contains("24 小时"))
+            assertEquals(540, repo.getCategoryPlan(b)?.dailyGoalMinutes)
+            repo.archive(b, true)
+            repo.saveCategoryPlan(CategoryPlan(a, dailyGoalMinutes = 901))
+            assertTrue(runCatching { repo.archive(b, false) }.isFailure)
+            assertTrue(db.categoryDao().getById(b)!!.archived)
+            repo.saveCategoryPlan(CategoryPlan(a, dailyGoalMinutes = 901, dailyLimit = true))
+            repo.archive(b, false)
+            assertEquals(540L, db.budget().minutes)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun elapsedOnlyPlanIsKept() = runBlocking {
+        val db = database()
+        try {
+            val id = addCategory(db, "远足")
+            val repo = TimeLogRepository(db)
+            val plan = CategoryPlan(id, showElapsed = true)
+            repo.saveCategoryPlan(plan)
+            assertEquals(plan, repo.getCategoryPlan(id))
         } finally {
             db.close()
         }

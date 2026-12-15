@@ -146,7 +146,7 @@ internal fun CategoryUsageRow(
             // 这样时长与环比在所有行上共用同一条右对齐基线。
             if (onDrill != null) {
                 Box(
-                    modifier = Modifier.width(48.dp).height(24.dp),
+                    modifier = Modifier.size(48.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     IconButton(

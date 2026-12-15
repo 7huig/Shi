@@ -3,6 +3,8 @@ package io.github.huig7.shi.ui.record
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -10,7 +12,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.huig7.shi.domain.model.Event
 import io.github.huig7.shi.util.DateTimeFormat
 
 @Composable
@@ -60,7 +61,7 @@ internal fun DiscardChangesDialog(
 /** 保存会整段覆盖已有记录时的确认框：逐条列出会被删掉的记录。 */
 @Composable
 internal fun OverlapConfirmDialog(
-    victims: List<Event>,
+    plan: io.github.huig7.shi.domain.OverlapPlan,
     isSaving: Boolean,
     errorMessage: String?,
     onConfirm: () -> Unit,
@@ -70,12 +71,17 @@ internal fun OverlapConfirmDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         title = { Text("时间重叠") },
         text = {
-            Column {
-                Text("保存之后，下面这些记录会被整段覆盖并删除：")
-                victims.forEach { victim ->
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("删除 ${plan.victims.size} 条，调整 ${plan.updates.size} 条，拆出 ${plan.clones.size} 条")
+                plan.updates.forEach {
+                    Text(DateTimeFormat.rangeText(it.event.startAt, it.event.endAt) + " → " +
+                        DateTimeFormat.rangeText(it.startAt, it.endAt))
+                }
+                plan.clones.forEach { Text("拆出 " + DateTimeFormat.rangeText(it.startAt, it.endAt)) }
+                plan.victims.forEach { victim ->
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = DateTimeFormat.rangeText(victim.startAt, victim.endAt),
+                        text = "删除 " + DateTimeFormat.rangeText(victim.startAt, victim.endAt),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

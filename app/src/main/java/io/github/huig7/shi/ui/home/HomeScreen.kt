@@ -3,7 +3,6 @@ package io.github.huig7.shi.ui.home
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +27,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +64,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun TimelinePage(
     state: HomeUiState,
+    visible: Boolean,
+    onOlder: () -> Unit,
+    onGoTo: (LocalDate) -> Unit,
+    onArrived: () -> Unit,
     onEventClick: (Long) -> Unit,
     onEventLongClick: (Long) -> Unit,
     onFillGap: (Long, Long) -> Unit,
@@ -70,6 +76,7 @@ fun TimelinePage(
     snackbarHostState: SnackbarHostState,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
+        if (visible) DailyLimitNotice(state.planPrompts)
         PlanPromptStrip(
             prompts = state.planPrompts,
             onRecord = onPlanRecord,
@@ -77,9 +84,14 @@ fun TimelinePage(
         Box(modifier = Modifier.weight(1f)) {
             when {
                 state.isLoading -> Unit
-                state.days.isEmpty() -> EmptyTimeline(onNewRecord = onNewRecord)
+                state.days.isEmpty() && !state.canLoadMore && state.jump == null -> EmptyTimeline(onNewRecord = onNewRecord)
                 else -> TimelineList(
                     days = state.days,
+                    canLoadMore = state.canLoadMore,
+                    onOlder = onOlder,
+                    jump = state.jump,
+                    onGoTo = onGoTo,
+                    onArrived = onArrived,
                     onEventClick = onEventClick,
                     onEventLongClick = onEventLongClick,
                     onFillGap = onFillGap,
@@ -92,13 +104,10 @@ fun TimelinePage(
 
 /**
  * 时间轴页右下角的悬浮加号：主题主色圆圈 + 对应前景色「+」，点击新建记录。
- * 长按由外壳接管为「快速记录」；列表底部已预留 96dp，避免遮住最后一条记录。
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TimelineFabOverlay(
     onNewRecord: () -> Unit,
-    onQuickRecord: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -113,18 +122,16 @@ fun TimelineFabOverlay(
                 .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
-                .combinedClickable(
+                .clickable(
                     role = Role.Button,
                     onClickLabel = "新建记录",
-                    onLongClickLabel = "快速记录",
                     onClick = onNewRecord,
-                    onLongClick = onQuickRecord,
                 ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
-                contentDescription = "新建记录，长按快速记录",
+                contentDescription = "新建记录",
                 tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(30.dp),
             )
@@ -155,13 +162,18 @@ private fun EmptyTimeline(onNewRecord: () -> Unit) {
             ),
             modifier = Modifier.height(48.dp),
         ) {
-            Text("记下刚刚的 30 分钟", style = MaterialTheme.typography.labelLarge)
+            Text("记录第一段", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
 
 @Composable
-private fun TimelineList(
+private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
+    canLoadMore: Boolean,
+    onOlder: () -> Unit,
+    onGoTo: (LocalDate) -> Unit,
+    jump: Pair<LocalDate, Long>?,
+    onArrived: () -> Unit,
     days: List<HomeDay>,
     onEventClick: (Long) -> Unit,
     onEventLongClick: (Long) -> Unit,
@@ -171,22 +183,26 @@ private fun TimelineList(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var pickerDate by remember { mutableStateOf<LocalDate?>(null) }
-    val itemCount = days.size + days.sumOf { it.segments.size } + days.count { it.isToday }
-    // 倒序改成正序后，最新的记录在列表底部，靠近右下角的「+」；第一次打开与新增记录后都停在底部。
-    val lastRecordedAt = remember(days) {
-        days.flatMap { it.segments }.filterNot { it.isUnrecorded }
-            .maxOfOrNull { it.endAt } ?: 0L
-    }
-    var hasPositioned by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(lastRecordedAt, itemCount) {
-        if (itemCount == 0) return@LaunchedEffect
-        if (!hasPositioned) {
+    val offset = if (canLoadMore) 1 else 0
+    val itemCount = offset + days.size + days.sumOf { it.segments.size } + days.count { it.isToday }
+    val latest = days.lastOrNull()?.segments?.lastOrNull { !it.isUnrecorded }?.endAt ?: 0L
+    var last by rememberSaveable { mutableStateOf<Long?>(null) }
+    var following by rememberSaveable { mutableStateOf(true) }
+    val nearBottom by remember { derivedStateOf { !listState.canScrollForward } }
+    LaunchedEffect(latest, jump) {
+        if (jump != null) {
+            val index = indexOfDay(days, jump.first)
+            if (index != null) listState.scrollToItem(index + offset)
+            else if (jump.first == LocalDate.now() && itemCount > 0) listState.scrollToItem(itemCount - 1)
+            else scope.launch { snackbarHostState.showSnackbar("这天没有记录") }
+            onArrived()
+        } else if (itemCount > 0 && (last == null || (following && latest > (last ?: 0L)))) {
             listState.scrollToItem(itemCount - 1)
-            hasPositioned = true
-        } else if (lastRecordedAt > 0L) {
-            listState.animateScrollToItem(itemCount - 1)
         }
+        last = latest
+    }
+    LaunchedEffect(listState.isScrollInProgress, nearBottom) {
+        if (listState.isScrollInProgress || nearBottom) following = nearBottom
     }
 
     LazyColumn(
@@ -195,9 +211,14 @@ private fun TimelineList(
         // 底部留 96dp 给右下角的悬浮「+」，避免遮住最后一条记录。
         contentPadding = PaddingValues(top = 10.dp, bottom = 96.dp),
     ) {
+        if (canLoadMore) item(key = "previous") {
+            TextButton(onClick = onOlder, modifier = Modifier.fillMaxWidth()) { Text("加载更早 30 天") }
+        }
         days.forEach { day ->
-            item(key = "day-${day.date}") {
-                DayHeader(day = day, onDateClick = { pickerDate = day.date })
+            stickyHeader(key = "day-${day.date}") {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    DayHeader(day = day, onDateClick = { pickerDate = day.date })
+                }
             }
             itemsIndexed(
                 items = day.segments,
@@ -222,18 +243,25 @@ private fun TimelineList(
         }
     }
 
+    if (!nearBottom && days.isNotEmpty()) {
+        OutlinedButton(onClick = {
+            scope.launch {
+                val today = indexOfDay(days, LocalDate.now())
+                val lastToday = if (today == null) itemCount - 1 else
+                    offset + today + 1 + (days.firstOrNull { it.isToday }?.segments?.size ?: 0)
+                listState.scrollToItem(lastToday.coerceAtMost(itemCount - 1))
+            }
+        },
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.align(Alignment.BottomStart).padding(20.dp)) { Text("回到今天") }
+    }
     pickerDate?.let { initialDate ->
         DatePickerSheet(
             initialDate = initialDate,
             onDismiss = { pickerDate = null },
             onConfirm = { date ->
                 pickerDate = null
-                val target = indexOfDay(days, date)
-                if (target == null) {
-                    scope.launch { snackbarHostState.showSnackbar("这天没有记录") }
-                } else {
-                    scope.launch { listState.animateScrollToItem(target) }
-                }
+                onGoTo(date)
             },
         )
     }

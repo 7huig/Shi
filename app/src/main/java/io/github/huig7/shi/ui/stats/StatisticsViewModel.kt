@@ -13,7 +13,6 @@ import io.github.huig7.shi.domain.StatsWindow
 import io.github.huig7.shi.domain.StatsWindows
 import io.github.huig7.shi.domain.model.CategoryTree
 import io.github.huig7.shi.domain.plan.CategoryHeatmap
-import io.github.huig7.shi.domain.plan.CategoryHeatmapBuilder
 import io.github.huig7.shi.util.DateTimeFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -21,12 +20,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
@@ -72,13 +70,7 @@ class StatisticsViewModel(private val repository: TimeLogRepository) : ViewModel
     /** 下钻路径（分类 ID，自根到当前）；空表示根层。 */
     private val focusPath = MutableStateFlow<List<Long>>(emptyList())
 
-    /** 每 60 秒推进一次「现在」；本轮订阅结束后由 stateIn 自动停止。 */
-    private val clock = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(REFRESH_INTERVAL_MILLIS)
-        }
-    }
+    private val clock = repository.clock
 
     private data class Controls(
         val mode: StatsMode,
@@ -97,49 +89,47 @@ class StatisticsViewModel(private val repository: TimeLogRepository) : ViewModel
         Controls(mode, anchor, customRange, path)
     }
 
-    val uiState: StateFlow<StatisticsUiState> = combine(
-        repository.timeline,
-        repository.categoryTree,
-        repository.categoryPlans,
-        clock,
-        controls,
-    ) { events, tree, plans, now, control ->
+    private val period = combine(controls, clock) { control, now ->
         val zone = DateTimeFormat.zone()
-        val today = StatsWindows.dateOf(now, zone)
-        val window = windowOf(control, today, zone)
-        val summary = StatsBuilder.build(
-            events = events,
-            tree = tree,
-            window = window,
-            now = now,
-            zone = zone,
-            rootId = control.focusPath.lastOrNull(),
-        )
-        StatisticsUiState(
-            isLoading = false,
-            mode = window.mode,
-            window = window,
-            label = statsLabel(window, now, zone),
-            canGoNext = StatsWindows.shift(window, 1, zone).startAt <= now,
-            canGoToday = when (window.mode) {
-                StatsMode.CUSTOM -> {
-                    val range = control.customRange
-                    range == null || range.first != today || range.second != today
-                }
-                else -> window.startAt != StatsWindows.of(window.mode, today, zone).startAt
-            },
-            customRange = control.customRange,
-            summary = summary,
-            // 分类被删除等情况下 build 会退回根层，面包屑跟随实际生效的聚焦分类。
-            focusPath = crumbPath(tree, summary.focusCategoryId),
-            heatmaps = CategoryHeatmapBuilder.build(
+        windowOf(control, StatsWindows.dateOf(now, zone), zone) to zone
+    }.distinctUntilChanged()
+
+    private val statistics = io.github.huig7.shi.domain.usecase.BuildStatisticsUseCase(repository)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val summaryState = period.flatMapLatest { (window, zone) ->
+        combine(statistics.comparison(window, zone), repository.categoryTree, clock, controls) { events, tree, now, control ->
+            val today = StatsWindows.dateOf(now, zone)
+            val summary = StatsBuilder.build(
                 events = events,
                 tree = tree,
-                plans = plans,
-                endDate = today,
+                window = window,
+                now = now,
                 zone = zone,
-            ),
-        )
+                rootId = control.focusPath.lastOrNull(),
+            )
+            StatisticsUiState(
+                isLoading = false,
+                mode = window.mode,
+                window = window,
+                label = statsLabel(window, now, zone),
+                canGoNext = StatsWindows.shift(window, 1, zone).startAt <= now,
+                canGoToday = when (window.mode) {
+                    StatsMode.CUSTOM -> {
+                        val range = control.customRange
+                        range == null || range.first != today || range.second != today
+                    }
+                    else -> window.startAt != StatsWindows.of(window.mode, today, zone).startAt
+                },
+                customRange = control.customRange,
+                summary = summary,
+                // 分类被删除等情况下 build 会退回根层，面包屑跟随实际生效的聚焦分类。
+                focusPath = crumbPath(tree, summary.focusCategoryId),
+            )
+        }
+    }
+    val uiState: StateFlow<StatisticsUiState> = combine(summaryState, statistics.heatmaps) { state, heatmaps ->
+        state.copy(heatmaps = heatmaps)
     }
         // 统计聚合是全量计算，不放主线程。
         .flowOn(Dispatchers.Default)

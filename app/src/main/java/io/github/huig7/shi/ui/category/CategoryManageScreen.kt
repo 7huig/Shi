@@ -58,6 +58,7 @@ fun CategoryManageScreen(
     onAddChild: (CategoryNode) -> Unit,
     onEdit: (CategoryNode) -> Unit,
     onDelete: (CategoryNode) -> Unit,
+    onArchive: (CategoryNode) -> Unit,
     onEditorNameChange: (String) -> Unit,
     onEditorColorChange: (Long) -> Unit,
     onEditorParentChange: (Long?) -> Unit,
@@ -254,6 +255,7 @@ fun CategoryManageScreen(
                         onAddChild = onAddChild,
                         onEdit = onEdit,
                         onDelete = onDelete,
+                        onArchive = onArchive,
                         onToggleExpanded = onToggleExpanded,
                         onBoundsChanged = { centerY, height ->
                             rowBounds[rowId] = RowBounds(centerY, height)

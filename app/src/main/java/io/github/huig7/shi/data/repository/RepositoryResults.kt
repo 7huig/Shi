@@ -2,7 +2,7 @@ package io.github.huig7.shi.data.repository
 
 /** 保存记录的结果：写入成功、编辑对象已不存在，或重叠情况在确认期间发生变化。 */
 sealed interface SaveEventResult {
-    data class Saved(val id: Long) : SaveEventResult
+    data class Saved(val id: Long, val undo: UndoSave? = null) : SaveEventResult
     data object EventNotFound : SaveEventResult
     data object OverlapChanged : SaveEventResult
 }

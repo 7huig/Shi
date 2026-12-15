@@ -12,8 +12,8 @@ import org.json.JSONObject
 /**
  * 备份文件的 JSON 编解码。
  *
- * 当前写出 { schema: 5, exportedAt, categories: [...], events: [...], plans: [...] }，
- * 并兼容读取 schema 1 / 2 / 3 / 4（旧文件的计划没有 fixedTimes 数组时读取单个固定时间字段，
+ * 当前写出 { schema: 6, exportedAt, categories: [...], events: [...], plans: [...] }，
+ * 并兼容读取 schema 1 / 2 / 3 / 4 / 5（旧文件的计划没有 fixedTimes 数组时读取单个固定时间字段，
  * 旧版 lastCompletedAt 会忽略）。
  * 只依赖 Android 自带的 org.json，不引入额外依赖。
  *
@@ -21,7 +21,7 @@ import org.json.JSONObject
  * 方便调用方把 message 直接展示给用户；note 缺失 / 为空按 null 处理。
  */
 object TransferJson {
-    private const val SCHEMA_VERSION = 5
+    internal const val SCHEMA_VERSION = 6
     private const val MIN_SUPPORTED_SCHEMA = 1
     private const val FALLBACK_COLOR = 0xFF9AA29A
     private const val INVALID_MESSAGE = "不是有效的数据文件"
@@ -41,24 +41,13 @@ object TransferJson {
                     put("sortOrder", category.sortOrder)
                     put("colorHex", category.colorHex)
                     put("isSystem", category.isSystem)
+                    put("archived", category.archived)
                 },
             )
         }
 
         val events = JSONArray()
-        snapshot.events.forEach { event ->
-            events.put(
-                JSONObject().apply {
-                    put("note", event.note ?: JSONObject.NULL)
-                    put("startAt", event.startAt)
-                    put("endAt", event.endAt)
-                    put("categoryId", event.categoryId)
-                    put("createdAt", event.createdAt)
-                    put("updatedAt", event.updatedAt)
-                    put("uuid", event.uuid ?: JSONObject.NULL)
-                },
-            )
-        }
+        snapshot.events.forEach { events.put(eventJson(it)) }
 
         val plans = JSONArray()
         snapshot.plans.forEach { plan ->
@@ -76,6 +65,8 @@ object TransferJson {
                 JSONObject().apply {
                     put("categoryId", plan.categoryId)
                     put("heatmapEnabled", plan.heatmapEnabled)
+                    put("dailyLimit", plan.dailyLimit)
+                    put("showElapsed", plan.showElapsed)
                     put("dailyGoalMinutes", plan.dailyGoalMinutes)
                     put("fixedTimes", fixedTimes)
                     put("intervalMinutes", plan.intervalMinutes)
@@ -93,6 +84,16 @@ object TransferJson {
             put("plans", plans)
         }.toString(2)
     }
+
+    internal fun eventJson(event: ExportedEvent) = JSONObject().apply {
+                    put("note", event.note ?: JSONObject.NULL)
+                    put("startAt", event.startAt)
+                    put("endAt", event.endAt)
+                    put("categoryId", event.categoryId)
+                    put("createdAt", event.createdAt)
+                    put("updatedAt", event.updatedAt)
+                    put("uuid", event.uuid ?: JSONObject.NULL)
+                }
 
     fun decode(text: String): LedgerSnapshot {
         if (text.isBlank()) throw IllegalArgumentException(INVALID_MESSAGE)
@@ -146,7 +147,7 @@ object TransferJson {
         )
     }
 
-    private fun JSONObject.toCategory(): ExportedCategory {
+    internal fun JSONObject.toCategory(): ExportedCategory {
         if (!has("id") || isNull("id")) invalid()
         val name = optString("name").trim()
         if (name.isEmpty()) invalid()
@@ -160,11 +161,12 @@ object TransferJson {
             } else {
                 FALLBACK_COLOR
             },
+            archived = optBoolean("archived", false),
             isSystem = has("isSystem") && !isNull("isSystem") && getBoolean("isSystem"),
         )
     }
 
-    private fun JSONObject.toEvent(): ExportedEvent {
+    internal fun JSONObject.toEvent(): ExportedEvent {
         if (!has("startAt") || isNull("startAt")) invalid()
         if (!has("endAt") || isNull("endAt")) invalid()
         if (!has("categoryId") || isNull("categoryId")) invalid()
@@ -186,11 +188,13 @@ object TransferJson {
         )
     }
 
-    private fun JSONObject.toPlan(): ExportedCategoryPlan {
+    internal fun JSONObject.toPlan(): ExportedCategoryPlan {
         if (!has("categoryId") || isNull("categoryId")) invalid()
         return ExportedCategoryPlan(
             categoryId = getLong("categoryId"),
             heatmapEnabled = optBoolean("heatmapEnabled", false),
+            dailyLimit = optBoolean("dailyLimit", false),
+            showElapsed = optBoolean("showElapsed", false),
             dailyGoalMinutes = optInt("dailyGoalMinutes", 0),
             fixedTimes = if (has("fixedTimes") && !isNull("fixedTimes")) {
                 getJSONArray("fixedTimes").let { array ->
@@ -213,7 +217,7 @@ object TransferJson {
         )
     }
 
-    private fun JSONObject.toFixedTime(): ExportedFixedTime {
+    internal fun JSONObject.toFixedTime(): ExportedFixedTime {
         val minute = optInt("minuteOfDay", -1)
         if (minute !in 0 until MINUTES_PER_DAY) invalid()
         return ExportedFixedTime(

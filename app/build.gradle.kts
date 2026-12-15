@@ -22,9 +22,9 @@ android {
     defaultConfig {
         applicationId = "io.github.huig7.shi"
         minSdk = 29
-        targetSdk = 31
-        versionCode = 14
-        versionName = "0.4.1"
+        targetSdk = 36
+        versionCode = 19
+        versionName = "0.5.0"
     }
 
     signingConfigs {
@@ -36,11 +36,6 @@ android {
                 keyPassword = keystoreProperties.getProperty("keyPassword")
             }
         }
-    }
-
-    lint {
-        // 自用 + 侧载发布，不跟随 Google Play 的 targetSdk 上架要求；见 docs/QA.md。
-        disable += "ExpiredTargetSdkVersion"
     }
 
     buildTypes {

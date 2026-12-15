@@ -3,10 +3,9 @@ package io.github.huig7.shi.ui.category
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,10 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -38,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -67,6 +67,7 @@ internal fun CategoryRow(
     onAddChild: (CategoryNode) -> Unit,
     onEdit: (CategoryNode) -> Unit,
     onDelete: (CategoryNode) -> Unit,
+    onArchive: (CategoryNode) -> Unit,
     onToggleExpanded: (Long) -> Unit,
     onBoundsChanged: (centerY: Float, height: Float) -> Unit,
     onDragStart: (Float) -> Unit,
@@ -74,7 +75,7 @@ internal fun CategoryRow(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
 ) {
-    var handleTopWindow by remember { mutableFloatStateOf(0f) }
+    var rowTopWindow by remember { mutableFloatStateOf(0f) }
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
@@ -86,6 +87,7 @@ internal fun CategoryRow(
             .fillMaxWidth()
             .onGloballyPositioned { coordinates ->
                 val bounds = coordinates.boundsInWindow()
+                rowTopWindow = bounds.top
                 onBoundsChanged(bounds.center.y, bounds.height)
             }
             // 拖动时原行变成占位：保留一点底色，内容隐藏（浮层代替它跟手）。
@@ -98,6 +100,17 @@ internal fun CategoryRow(
                 .fillMaxWidth()
                 .alpha(if (dragging) 0f else 1f)
                 .clickable { onEdit(node) }
+                .pointerInput(node.category.id) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { offset -> currentOnDragStart(rowTopWindow + offset.y) },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            currentOnDrag(dragAmount.y)
+                        },
+                        onDragEnd = { currentOnDragEnd() },
+                        onDragCancel = { currentOnDragCancel() },
+                    )
+                }
                 .padding(start = (20 + depth * 18).dp, end = 4.dp)
                 .heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,13 +118,13 @@ internal fun CategoryRow(
             CategoryDot(colorHex = node.category.colorHex, size = 10.dp)
             Spacer(modifier = Modifier.width(10.dp))
             // 名字 + 子级数量 + 箭头放进同一段弹性区域：短名字时箭头紧跟名字，
-            // 右侧的系统标记/增删/手柄仍然贴住行尾。
+            // 右侧的提醒和菜单仍然贴住行尾。
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = node.category.name,
+                    text = (if (node.category.archived) "已归档 · " else "") + node.category.name,
                     modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -141,19 +154,9 @@ internal fun CategoryRow(
                     )
                 }
             }
-            if (depth < 2) {
-                IconButton(onClick = { onAddChild(node) }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "添加子分类",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             IconButton(
                 onClick = onOpenPlan,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Notifications,
@@ -166,29 +169,20 @@ internal fun CategoryRow(
                     },
                 )
             }
-            IconButton(onClick = { onDelete(node) }) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = "删除分类",
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Box {
+                var menu by remember { mutableStateOf(false) }
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "更多操作")
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (depth < 2) DropdownMenuItem(text = { Text("添加子分类") },
+                        onClick = { menu = false; onAddChild(node) })
+                    DropdownMenuItem(text = { Text(if (node.category.archived) "取消归档" else "归档分类及子树") },
+                        onClick = { menu = false; onArchive(node) })
+                    DropdownMenuItem(text = { Text("删除分类", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menu = false; onDelete(node) })
+                }
             }
-            DragHandle(
-                modifier = Modifier
-                    .onGloballyPositioned { handleTopWindow = it.boundsInWindow().top }
-                    .pointerInput(node.category.id) {
-                        detectDragGestures(
-                            onDragStart = { offset -> currentOnDragStart(handleTopWindow + offset.y) },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                currentOnDrag(dragAmount.y)
-                            },
-                            onDragEnd = { currentOnDragEnd() },
-                            onDragCancel = { currentOnDragCancel() },
-                        )
-                    },
-            )
         }
     }
 }
@@ -201,7 +195,7 @@ private fun ExpandArrow(expanded: Boolean, name: String, onClick: () -> Unit) {
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "categoryArrowRotation",
     )
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
         Icon(
             imageVector = Icons.Rounded.KeyboardArrowDown,
             contentDescription = if (expanded) "收起" + name else "展开" + name,
@@ -213,41 +207,8 @@ private fun ExpandArrow(expanded: Boolean, name: String, onClick: () -> Unit) {
     }
 }
 
-/** 右侧三横线拖拽手柄；触摸区域 44×56dp，视觉 16×14dp。 */
-@Composable
-private fun DragHandle(modifier: Modifier = Modifier) {
-    val handleColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Box(
-        modifier = modifier
-            .size(width = 44.dp, height = 56.dp)
-            .semantics { contentDescription = "拖动排序" },
-        contentAlignment = Alignment.Center,
-    ) {
-        DragHandleBars(color = handleColor)
-    }
-}
-
-/** 拖拽浮层里的静态手柄，只负责视觉，不接收手势。 */
-@Composable
-private fun DragHandleBars(color: Color) {
-    Canvas(modifier = Modifier.size(width = 16.dp, height = 14.dp)) {
-        val stroke = 1.6.dp.toPx()
-        val step = size.height / 3f
-        for (index in 0..2) {
-            val y = step * index + step / 2f
-            drawLine(
-                color = color,
-                start = Offset(0f, y),
-                end = Offset(size.width, y),
-                strokeWidth = stroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-        }
-    }
-}
-
 /**
- * 拖拽时跟随手指的浮层：内容就是这一行（圆点 + 名称 + 系统标记 + 手柄）。
+ * 拖拽时跟随手指的浮层：内容就是这一行（圆点 + 名称）。
  * 用 Surface 做出「拿起来」的阴影层次；不接收点击，也不拦截列表手势。
  */
 @Composable
@@ -276,19 +237,13 @@ internal fun DragOverlayRow(
             CategoryDot(colorHex = node.category.colorHex, size = 10.dp)
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = node.category.name,
+                text = (if (node.category.archived) "已归档 · " else "") + node.category.name,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Box(
-                modifier = Modifier.size(width = 44.dp, height = 56.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                DragHandleBars(color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
     }
 }

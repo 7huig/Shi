@@ -24,6 +24,7 @@ data class ExportedCategory(
      * 避免升级后把已经删掉的分类又恢复出来。
      */
     val isSystem: Boolean = false,
+    val archived: Boolean = false,
 )
 
 data class ExportedEvent(
@@ -51,6 +52,8 @@ data class ExportedCategoryPlan(
     val intervalMinutes: Int,
     val intervalLabel: String?,
     val nextReminderAt: Long,
+    val dailyLimit: Boolean = false,
+    val showElapsed: Boolean = false,
 )
 
 /** 固定时间的导出形态；id 由导入方重新生成，不需要跨设备保留。 */

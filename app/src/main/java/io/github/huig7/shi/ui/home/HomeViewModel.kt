@@ -14,16 +14,16 @@ import io.github.huig7.shi.domain.plan.PlanPrompt
 import io.github.huig7.shi.domain.plan.PlanPromptBuilder
 import io.github.huig7.shi.util.DateTimeFormat
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -43,7 +43,9 @@ data class HomeUiState(
     val isLoading: Boolean = true,
     val days: List<HomeDay> = emptyList(),
     val events: List<TimelineEvent> = emptyList(),
-    val editor: EditorTarget? = null,
+    val loadedFrom: LocalDate? = null,
+    val canLoadMore: Boolean = false,
+    val jump: Pair<LocalDate, Long>? = null,
     /** 今天的目标 / 固定时间 / 间隔待办提示；未配置任何计划时为空。 */
     val planPrompts: List<PlanPrompt> = emptyList(),
 )
@@ -51,18 +53,12 @@ data class HomeUiState(
 sealed interface EditorTarget {
     /**
      * 新建；startAt / endAt 非空时表示由时间轴空隙点进来，直接预填这段时间。
-     * [wholeGapStartAt] / [wholeGapEndAt] 非空时，表示当前只预填了长空档的尾部，
-     * 表单可以一键改为补齐整段。
      */
     data class New(
         val startAt: Long? = null,
         val endAt: Long? = null,
         val categoryId: Long? = null,
         val isGapFill: Boolean = false,
-        /** 快速记录因重叠退回完整表单时为 true，表单顶部给一句解释。 */
-        val needsReview: Boolean = false,
-        val wholeGapStartAt: Long? = null,
-        val wholeGapEndAt: Long? = null,
     ) : EditorTarget
 
     data class Edit(val eventId: Long) : EditorTarget
@@ -82,35 +78,50 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
     )
 
     private val transient = MutableStateFlow(Transient())
+    val editor = transient.map { it.editor }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val messages = Channel<HomeUiEvent>(Channel.BUFFERED)
     val uiEvents: Flow<HomeUiEvent> = messages.receiveAsFlow()
 
-    // 每分钟只重建「今天」这一天的尾部；历史天的结果按事件列表身份缓存。
-    private var cachedEvents: List<TimelineEvent>? = null
-    private var cachedToday: LocalDate? = null
-    private var cachedDays: List<TimelineDay> = emptyList()
+    private val from = MutableStateFlow(LocalDate.now().minusDays(29))
+    private val jump = MutableStateFlow<Pair<LocalDate, Long>?>(null)
+    fun older() { from.update { it.minusDays(30) } }
+    fun goTo(date: LocalDate) {
+        if (date < from.value) from.value = date
+        jump.value = date to System.nanoTime()
+    }
+    fun arrived() { jump.value = null }
 
-    /** 每分钟推进一次「现在」，让今天的未记录尾巴和日期分界自动生长。 */
-    private val clock = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(60_000L)
+    private val dates = repository.clock.map { DateTimeFormat.toLocalDateTime(it).toLocalDate() to DateTimeFormat.zone() }
+        .distinctUntilChanged()
+    private data class Window(val from: LocalDate, val today: LocalDate, val zone: ZoneId, val events: List<TimelineEvent>)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val windows = combine(from, dates) { first, date -> first to date }.flatMapLatest { (first, date) ->
+        val (today, zone) = date
+        repository.range(first.atStartOfDay(zone).toInstant().toEpochMilli(), Long.MAX_VALUE).map {
+            Window(first, today, zone, it)
         }
     }
-
-    val uiState: StateFlow<HomeUiState> = combine(
-        repository.timeline,
-        repository.categoryTree,
-        repository.categoryPlans,
-        clock,
-        transient,
-    ) { events, tree, plans, now, local ->
-        val zone = DateTimeFormat.zone()
-        val today = DateTimeFormat.toLocalDateTime(now).toLocalDate()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val prompts = dates.flatMapLatest { (today, zone) ->
+        val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        repository.categoryPlans.flatMapLatest { plans ->
+            if (plans.isEmpty()) flowOf(emptyList()) else combine(
+                repository.range(start, end), repository.categoryTree, repository.lastEnds(start), repository.clock,
+            ) { events, tree, previous, now ->
+                val active = tree.active()
+                PlanPromptBuilder.build(plans.filter { active.find(it.categoryId) != null }, tree, events, now, zone, previous)
+            }
+        }
+    }
+    private var cachedWindow: Window? = null
+    private var cachedDays = emptyList<TimelineDay>()
+    private val content = combine(windows, repository.clock, repository.earliest) { window, now, earliest ->
+        val (_, today, zone, events) = window
         val timelineDays = if (
-            events === cachedEvents &&
-            today == cachedToday &&
+            window === cachedWindow &&
             cachedDays.isNotEmpty()
         ) {
             cachedDays.map { day ->
@@ -132,9 +143,8 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
                 today = today,
                 now = now,
                 zone = zone,
-            ).also {
-                cachedEvents = events
-                cachedToday = today
+            ).filter { it.date >= window.from }.also {
+                cachedWindow = window
                 cachedDays = it
             }
         }
@@ -151,15 +161,14 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
             isLoading = false,
             days = days,
             events = events,
-            editor = local.editor,
-            planPrompts = PlanPromptBuilder.build(
-                plans = plans,
-                tree = tree,
-                events = events,
-                now = now,
-                zone = zone,
-            ),
+            loadedFrom = window.from,
+            canLoadMore = earliest != null && earliest < window.from.atStartOfDay(zone).toInstant().toEpochMilli(),
         )
+    }
+    val uiState: StateFlow<HomeUiState> = combine(content, prompts, jump) { page, cards, target ->
+        page.copy(planPrompts = cards, jump = target?.takeIf {
+            page.loadedFrom?.let { first -> first <= it.first } == true
+        })
     }
         // 时间轴构建是全量排序聚合，不放主线程。
         .flowOn(Dispatchers.Default)
@@ -169,57 +178,18 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
             initialValue = HomeUiState(),
         )
 
+    fun resume(target: EditorTarget) { transient.update { it.copy(editor = target) } }
+
     fun openNewRecord() {
         transient.update { it.copy(editor = EditorTarget.New()) }
     }
 
-    /** 快速记录遇到重叠时，带着刚选好的分类和区间打开完整表单。 */
-    fun openNewRecordAt(
-        startAt: Long,
-        endAt: Long,
-        categoryId: Long?,
-        needsReview: Boolean = false,
-    ) {
-        transient.update {
-            it.copy(
-                editor = EditorTarget.New(
-                    startAt = startAt,
-                    endAt = endAt,
-                    categoryId = categoryId,
-                    needsReview = needsReview,
-                ),
-            )
-        }
-    }
-
-    /**
-     * 点击未记录的空隙：短空隙整段预填；超过 3 小时的长空隙只预填最后 30 分钟，
-     * 同时在表单里保留「补齐整段」入口，避免一打开就是 20 小时的记录。
-     */
     fun openFillGap(startAt: Long, endAt: Long) {
-        val duration = endAt - startAt
-        val editor = if (duration > LONG_GAP_THRESHOLD_MILLIS) {
-            EditorTarget.New(
-                startAt = (endAt - LONG_GAP_PREFILL_MILLIS).coerceAtLeast(startAt),
-                endAt = endAt,
-                isGapFill = true,
-                wholeGapStartAt = startAt,
-                wholeGapEndAt = endAt,
-            )
-        } else {
-            EditorTarget.New(startAt = startAt, endAt = endAt, isGapFill = true)
-        }
-        transient.update { it.copy(editor = editor) }
+        transient.update { it.copy(editor = EditorTarget.New(startAt, endAt, isGapFill = true)) }
     }
 
-    /** 从「今日提示」卡片直接记一笔：预填最近 30 分钟和对应分类。 */
     fun openPlanRecord(categoryId: Long) {
-        val endAt = System.currentTimeMillis()
-        openNewRecordAt(
-            startAt = endAt - 30 * 60_000L,
-            endAt = endAt,
-            categoryId = categoryId,
-        )
+        transient.update { it.copy(editor = EditorTarget.New(categoryId = categoryId)) }
     }
 
     fun openEditRecord(eventId: Long) {
@@ -235,9 +205,12 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
      * 删除失败时保持原状并提示。
      */
     fun requestDelete(eventId: Long) {
-        val target = uiState.value.events.firstOrNull { it.event.id == eventId } ?: return
+        val known = uiState.value.events.firstOrNull { it.event.id == eventId }
         viewModelScope.launch {
             try {
+                val target = known ?: repository.getEvent(eventId)?.let {
+                    TimelineEvent(it, repository.categoryTree.first().pathOf(it.categoryId), 0)
+                } ?: return@launch
                 repository.deleteEvent(eventId)
                 messages.send(HomeUiEvent.Deleted(target))
             } catch (error: CancellationException) {
@@ -271,22 +244,7 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
         requestDelete(eventId)
     }
 
-    /** 撤销快速记录时静默删除，不再产生新的「已删除」提示。 */
-    fun deleteSilently(eventId: Long) {
-        viewModelScope.launch {
-            try {
-                repository.deleteEvent(eventId)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // 静默失败：列表会在下次刷新时给出真实状态。
-            }
-        }
-    }
-
     companion object {
-        private const val LONG_GAP_THRESHOLD_MILLIS = 3 * 60 * 60 * 1000L
-        private const val LONG_GAP_PREFILL_MILLIS = 30 * 60 * 1000L
 
         fun factory(repository: TimeLogRepository): ViewModelProvider.Factory = viewModelFactory {
             initializer { HomeViewModel(repository) }

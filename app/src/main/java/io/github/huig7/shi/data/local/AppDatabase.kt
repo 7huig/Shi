@@ -24,7 +24,7 @@ import java.util.UUID
         CategoryPlanEntity::class,
         FixedTimeEntity::class,
     ],
-    version = 11,
+    version = 13,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,6 +47,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                 .addCallback(SeedCallback())
                 .build()
@@ -398,6 +400,19 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 db.execSQL("DROP TABLE `category_plan`")
                 db.execSQL("ALTER TABLE `category_plan_new` RENAME TO `category_plan`")
+            }
+        }
+
+        internal val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE category ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE category_plan ADD COLUMN dailyLimit INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE category_plan ADD COLUMN showElapsed INTEGER NOT NULL DEFAULT 0")
             }
         }
 

@@ -21,15 +21,17 @@ interface EventDao {
     @Query("SELECT * FROM event WHERE uuid = :uuid")
     suspend fun getByUuid(uuid: String): EventEntity?
 
-    @Query("SELECT COALESCE(MAX(endAt), 0) FROM event")
-    suspend fun latestEnd(): Long
-
-    /** 最近一条记录的分类，用于新记录默认沿用上次选择。 */
-    @Query("SELECT categoryId FROM event ORDER BY startAt DESC, id DESC LIMIT 1")
-    suspend fun latestCategoryId(): Long?
+    @Query("SELECT COALESCE(MAX(endAt), 0) FROM event WHERE endAt <= :now")
+    suspend fun latestEnd(now: Long): Long
 
     @Insert
     suspend fun insert(event: EventEntity): Long
+
+    @Insert
+    suspend fun insertAll(events: List<EventEntity>)
+
+    @Query("SELECT uuid FROM event WHERE uuid IN (:ids)")
+    suspend fun existing(ids: List<String>): List<String>
 
     @Update
     suspend fun update(event: EventEntity)
@@ -65,16 +67,34 @@ interface EventDao {
     )
     suspend fun getOverlapping(startAt: Long, endAt: Long, excludeId: Long): List<EventEntity>
 
-    /**
-     * 搜索备注；[query] 为空时返回全部事件。
-     *
-     * 搜索页支持「只按分类筛选、不输入关键词」，空白关键词不能直接返回空列表，
-     * 因此把两种口径合并成一条查询。
-     */
-    @Query(
-        "SELECT * FROM event " +
-            "WHERE :query = '' OR (note IS NOT NULL AND instr(lower(note), lower(:query)) > 0) " +
-            "ORDER BY startAt DESC, id DESC",
-    )
-    fun search(query: String): Flow<List<EventEntity>>
+    @Query("SELECT * FROM event WHERE startAt < :until AND endAt > :from ORDER BY startAt, id")
+    fun range(from: Long, until: Long): Flow<List<EventEntity>>
+
+    @Query("SELECT COUNT(*) FROM event")
+    suspend fun count(): Int
+
+    @Query("SELECT MIN(startAt) FROM event")
+    fun earliest(): Flow<Long?>
+
+    @Query("SELECT * FROM event WHERE id > :cursor ORDER BY id LIMIT 512")
+    suspend fun batch(cursor: Long): List<EventEntity>
+
+    @Query("SELECT categoryId, MAX(endAt) AS lastEnd FROM event WHERE endAt <= :dayStart GROUP BY categoryId")
+    fun lastEnds(dayStart: Long): Flow<List<LastEnd>>
+
+    @Query("SELECT * FROM event " + FILTER +
+        " ORDER BY CASE WHEN :longest THEN endAt - startAt END DESC, startAt DESC, id DESC LIMIT :limit")
+    fun matches(keyword: String, ids: List<Long>, all: Boolean, from: Long, until: Long,
+                longest: Boolean, limit: Int): Flow<List<EventEntity>>
+
+    @Query("SELECT COUNT(*) AS count, COALESCE(SUM(endAt - startAt),0) AS millis FROM event " + FILTER)
+    fun totals(keyword: String, ids: List<Long>, all: Boolean, from: Long, until: Long): Flow<SearchTotals>
+
+    companion object {
+        const val FILTER = "WHERE startAt < :until AND endAt > :from AND (:all OR categoryId IN (:ids)) " +
+            "AND (:keyword = '' OR instr(lower(note), lower(:keyword)) > 0)"
+    }
 }
+
+data class LastEnd(val categoryId: Long, val lastEnd: Long)
+data class SearchTotals(val count: Int = 0, val millis: Long = 0)

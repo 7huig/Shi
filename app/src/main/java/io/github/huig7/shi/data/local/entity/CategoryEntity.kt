@@ -30,4 +30,5 @@ data class CategoryEntity(
      * 所有新分类都写入 false，v6 迁移也会把剩余行清零。
      */
     val isSystem: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val archived: Boolean = false,
 )

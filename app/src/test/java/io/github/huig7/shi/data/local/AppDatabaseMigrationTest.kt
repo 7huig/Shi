@@ -173,8 +173,26 @@ class AppDatabaseMigrationTest {
         }
 
     @Test
-    fun fullChain1To11_matchesSchemaAndConvertsEvents() {
-        val name = "migration-1-11"
+    fun v12DailyGoalRemainsAMinimum() {
+        val name = "migration-12-13"
+        helper.createDatabase(name, 12).use { db ->
+            insertCategory(db, 1, "工作")
+            db.execSQL(
+                "INSERT INTO category_plan (categoryId, heatmapEnabled, dailyGoalMinutes, " +
+                    "intervalMinutes, nextReminderAt, updatedAt) VALUES (1, 1, 90, 60, 3000, 1000)",
+            )
+        }
+        helper.runMigrationsAndValidate(name, 13, true, AppDatabase.MIGRATION_12_13).use { db ->
+            assertEquals(listOf(90L), db.longColumn("SELECT dailyGoalMinutes FROM category_plan"))
+            assertEquals(listOf(0L), db.longColumn("SELECT dailyLimit FROM category_plan"))
+            assertEquals(listOf(0L), db.longColumn("SELECT showElapsed FROM category_plan"))
+            assertEquals(listOf(3000L), db.longColumn("SELECT nextReminderAt FROM category_plan"))
+        }
+    }
+
+    @Test
+    fun fullChain1To13_matchesSchemaAndConvertsEvents() {
+        val name = "migration-1-13"
         createDatabase(name, 1) { db ->
             insertCategory(db, 1, "工作")
             listOf(
@@ -192,14 +210,15 @@ class AppDatabaseMigrationTest {
         }
 
         val db = helper.runMigrationsAndValidate(
-            name, 11, true,
+            name, 13, true,
             AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3,
             AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5,
             AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
             AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9,
-            AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11,
+            AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13,
         )
         db.use {
+            assertEquals(0L, it.longColumn("SELECT archived FROM category WHERE id = 1").single())
             assertEquals(listOf(1801000L, 1802000L, 1803000L), it.longColumn("SELECT endAt FROM event ORDER BY id"))
             assertEquals(listOf("写代码", "读书", "会议 / 纪要"), it.stringColumn("SELECT note FROM event ORDER BY id"))
             val uuids = it.stringColumn("SELECT uuid FROM event ORDER BY id")

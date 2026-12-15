@@ -24,6 +24,7 @@ object PlanPromptBuilder {
         events: List<TimelineEvent>,
         now: Long,
         zone: ZoneId,
+        previousEnds: Map<Long, Long> = emptyMap(),
     ): List<PlanPrompt> {
         if (plans.isEmpty()) return emptyList()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
@@ -39,7 +40,7 @@ object PlanPromptBuilder {
         val subtree = subtreeTotals(tree, direct)
 
         // 间隔待办会读取所有历史记录（包括昨天），用来判断「刚记过一笔」。
-        val latestDirect = HashMap<Long, Long>()
+        val latestDirect = HashMap(previousEnds)
         events.forEach { item ->
             val event = item.event
             if (event.startAt > now) return@forEach
@@ -65,7 +66,8 @@ object PlanPromptBuilder {
                     colorHex = color,
                     kind = PlanPromptKind.GOAL,
                     label = name,
-                    due = done < plan.dailyGoalMillis,
+                    dailyLimit = plan.dailyLimit,
+                    due = if (plan.dailyLimit) done > plan.dailyGoalMillis else done < plan.dailyGoalMillis,
                     goalDoneMillis = done,
                     goalTargetMillis = plan.dailyGoalMillis,
                     nowMillis = now,
@@ -105,6 +107,18 @@ object PlanPromptBuilder {
                 )
             }
 
+            if (plan.showElapsed) {
+                prompts += PlanPrompt(
+                    categoryId = plan.categoryId,
+                    categoryName = name,
+                    colorHex = color,
+                    kind = PlanPromptKind.ELAPSED,
+                    label = name,
+                    due = false,
+                    lastEndAt = latestSubtree[plan.categoryId]?.takeIf { it > 0 },
+                    nowMillis = now,
+                )
+            }
             if (plan.hasInterval) {
                 // 记录本身就是一次「做过」：只认本次间隔开始之后的记录，避免刚开启计划时
                 // 被很久以前的记录立刻催办；跨天的记录同样参与计算。

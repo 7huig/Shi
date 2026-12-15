@@ -14,6 +14,7 @@ internal fun CategoryEntity.toDomain(): Category = Category(
     parentId = parentId,
     sortOrder = sortOrder,
     colorHex = colorHex,
+    archived = archived,
 )
 
 internal fun EventEntity.toDomain(): Event = Event(
@@ -33,6 +34,7 @@ internal fun CategoryEntity.toExport(): ExportedCategory = ExportedCategory(
     parentId = parentId,
     sortOrder = sortOrder,
     colorHex = colorHex,
+    archived = archived,
     // isSystem 只为兼容旧备份格式保留；新导出的分类都是普通分类。
     isSystem = false,
 )

@@ -38,6 +38,7 @@ internal fun TimeField(
     onDateClick: () -> Unit,
     onTimeClick: () -> Unit,
     supportingText: String? = null,
+    onNow: (() -> Unit)? = null,
 ) {
     Column {
         Row {
@@ -52,6 +53,7 @@ internal fun TimeField(
                 )
             }
             Surface(
+                modifier = Modifier.weight(1f),
                 onClick = onDateClick,
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -68,33 +70,36 @@ internal fun TimeField(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Column {
-                Surface(
-                    onClick = onTimeClick,
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            Surface(
+                onClick = onTimeClick,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            ) {
+                Box(
+                    modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = DateTimeFormat.clock(time),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                supportingText?.let { duration ->
                     Text(
-                        text = duration,
-                        style = MaterialTheme.typography.labelMedium,
+                        text = DateTimeFormat.clock(time),
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 3.dp),
                     )
                 }
             }
+            if (onNow != null) {
+                TextButton(onClick = onNow, modifier = Modifier.widthIn(min = 72.dp)) { Text("到现在") }
+            } else {
+                Spacer(Modifier.width(72.dp))
+            }
+        }
+        supportingText?.let { duration ->
+            Text(
+                text = duration,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 36.dp, top = 3.dp),
+            )
         }
     }
 }

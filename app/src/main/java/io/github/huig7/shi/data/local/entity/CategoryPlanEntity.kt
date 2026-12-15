@@ -34,4 +34,6 @@ data class CategoryPlanEntity(
     /** 下一次间隔提醒的时间戳；0 表示未启用。 */
     val nextReminderAt: Long = 0L,
     val updatedAt: Long = 0L,
+    @androidx.room.ColumnInfo(defaultValue = "0") val dailyLimit: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val showElapsed: Boolean = false,
 )

@@ -1,5 +1,7 @@
 package io.github.huig7.shi.ui.plan
 
+import io.github.huig7.shi.domain.plan.dailyBudget
+import io.github.huig7.shi.domain.plan.BudgetException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -50,8 +52,13 @@ data class CategoryPlanEditor(
     val fixedEnabled: Boolean,
     val fixedTimes: List<FixedTimeDraft>,
     val intervalEnabled: Boolean,
-    val intervalMinutes: String,
+    val intervalValue: String,
+    val intervalUnit: IntervalUnit,
+    val dailyLimit: Boolean,
+    val showElapsed: Boolean,
     val intervalLabel: String,
+    val allocation: String = "",
+    val budgetError: String? = null,
     val error: String? = null,
 )
 
@@ -83,7 +90,16 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
                     plan = byCategory[node.category.id],
                 )
             },
-            editor = draft,
+            editor = draft?.let {
+                val previous = dailyBudget(tree, byCategory)
+                val goal = if (it.goalEnabled) it.goalMinutes.toIntOrNull()?.takeIf { n -> n in 1..1440 } else 0
+                val revised = CategoryPlan(it.categoryId, dailyGoalMinutes = goal ?: 0, dailyLimit = it.dailyLimit)
+                val budget = dailyBudget(tree, byCategory + (it.categoryId to revised))
+                it.copy(
+                    allocation = if (goal == null) "" else budget.summary,
+                    budgetError = if (goal == null) "每日时长请填 1–1440 分钟" else budget.errorAfter(previous),
+                )
+            },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -102,6 +118,8 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
                 leadMinutes = item.leadMinutes,
             )
         }
+        val minutes = plan?.intervalMinutes?.takeIf { it > 0 } ?: DEFAULT_INTERVAL_MINUTES
+        val unit = IntervalUnit.forMinutes(minutes)
         editor.value = CategoryPlanEditor(
             categoryId = row.categoryId,
             categoryName = row.name,
@@ -113,8 +131,10 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
             fixedEnabled = plan?.hasFixedTime == true,
             fixedTimes = fixed,
             intervalEnabled = plan?.hasInterval == true,
-            intervalMinutes = (plan?.intervalMinutes?.takeIf { it > 0 } ?: DEFAULT_INTERVAL_MINUTES)
-                .toString(),
+            intervalUnit = unit,
+            intervalValue = (minutes / unit.minutes).toString(),
+            dailyLimit = plan?.dailyLimit == true,
+            showElapsed = plan?.showElapsed == true,
             intervalLabel = plan?.intervalLabel.orEmpty(),
         )
     }
@@ -125,7 +145,7 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
 
     fun setHeatmapEnabled(enabled: Boolean) = update { it.copy(heatmapEnabled = enabled) }
 
-    fun setGoalEnabled(enabled: Boolean) = update { it.copy(goalEnabled = enabled) }
+    fun setGoalEnabled(enabled: Boolean) = update { it.copy(goalEnabled = enabled, error = null) }
 
     fun setGoalMinutes(value: String) = update {
         it.copy(goalMinutes = value.filter(Char::isDigit), error = null)
@@ -187,10 +207,17 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
         )
     }
 
-    fun setIntervalEnabled(enabled: Boolean) = update { it.copy(intervalEnabled = enabled) }
+    fun setIntervalEnabled(enabled: Boolean) = update { it.copy(intervalEnabled = enabled, error = null) }
 
-    fun setIntervalMinutes(value: String) = update {
-        it.copy(intervalMinutes = value.filter(Char::isDigit), error = null)
+    fun setIntervalUnit(unit: IntervalUnit) = update { it.copy(intervalUnit = unit, error = null) }
+    fun setDailyLimit(enabled: Boolean) = update { it.copy(dailyLimit = enabled, error = null) }
+    fun setShowElapsed(enabled: Boolean) = update { it.copy(showElapsed = enabled) }
+
+    fun setIntervalValue(value: String) = update {
+        val clean = value.replace(',', '.')
+        if (clean.length <= 10 && clean.count { c -> c == '.' } <= 1 && clean.all { c -> c.isDigit() || c == '.' }) {
+            it.copy(intervalValue = clean, error = null)
+        } else it
     }
 
     fun setIntervalLabel(value: String) = update { it.copy(intervalLabel = value) }
@@ -202,12 +229,12 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
             update { it.copy(error = "每日时长请填 1–1440 分钟") }
             return
         }
-        val intervalMinutes = draft.intervalMinutes.toIntOrNull()
+        val intervalMinutes = draft.intervalUnit.toMinutes(draft.intervalValue)
         if (
             draft.intervalEnabled &&
             (intervalMinutes == null || intervalMinutes !in MIN_INTERVAL_MINUTES..MAX_INTERVAL_MINUTES)
         ) {
-            update { it.copy(error = "间隔请填 5–10080 分钟") }
+            update { it.copy(error = "间隔应为 5 分钟至 7 天，精确到整分钟") }
             return
         }
         val fixedTimes = if (draft.fixedEnabled) {
@@ -237,6 +264,8 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
         val plan = CategoryPlan(
             categoryId = draft.categoryId,
             heatmapEnabled = draft.heatmapEnabled,
+            dailyLimit = draft.goalEnabled && draft.dailyLimit,
+            showElapsed = draft.showElapsed,
             dailyGoalMinutes = if (draft.goalEnabled) goalMinutes ?: 0 else 0,
             fixedTimes = fixedTimes,
             intervalMinutes = if (draft.intervalEnabled) intervalMinutes else null,
@@ -251,6 +280,8 @@ class CategoryPlanViewModel(private val repository: TimeLogRepository) : ViewMod
                 editor.value = null
             } catch (error: CancellationException) {
                 throw error
+            } catch (error: BudgetException) {
+                update { it.copy(error = error.message) }
             } catch (_: Exception) {
                 update { it.copy(error = "保存失败，请重试") }
             }

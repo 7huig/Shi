@@ -3,13 +3,12 @@ package io.github.huig7.shi.ui.search
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,11 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
@@ -34,6 +34,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,19 +53,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.huig7.shi.domain.model.CategoryTree
-import io.github.huig7.shi.domain.model.TimelineEvent
+import io.github.huig7.shi.ui.common.DateRangePickerSheet
 import io.github.huig7.shi.ui.home.CategoryDot
 import io.github.huig7.shi.util.DateTimeFormat
+import java.time.LocalDate
 
 /**
  * 备注搜索页：整屏列表（不用 Scaffold），顶部是返回箭头 + 自动聚焦的搜索框，
@@ -78,7 +75,16 @@ fun SearchScreen(
     viewModel: SearchViewModel,
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
-    val results by viewModel.results.collectAsStateWithLifecycle()
+    val page by viewModel.page.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val results = page.events
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(filter.copy(limit = 0)) { listState.scrollToItem(0) }
+    var datePicker by rememberSaveable { mutableStateOf(false) }
+    val today = LocalDate.now()
+    val hasRange = filter.from != Long.MIN_VALUE
+    val first = if (hasRange) DateTimeFormat.toLocalDateTime(filter.from).toLocalDate() else today.minusDays(6)
+    val last = if (hasRange) DateTimeFormat.toLocalDateTime(filter.until - 1).toLocalDate() else today
     val tree by viewModel.categoryTree.collectAsStateWithLifecycle()
     val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
@@ -128,14 +134,36 @@ fun SearchScreen(
                 .height(1.dp)
                 .background(MaterialTheme.colorScheme.outlineVariant),
         )
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            TextButton(onClick = viewModel::sort) { Text(if (filter.longest) "时长 ↓" else "日期 ↓") }
+            TextButton(onClick = { viewModel.dates(today.minusDays(6), today) }) { Text("近7天") }
+            TextButton(onClick = { viewModel.dates(today.withDayOfMonth(1), today) }) { Text("本月") }
+            TextButton(onClick = { focusManager.clearFocus(); datePicker = true }) {
+                Text("自定义")
+            }
+        }
+        if (hasRange) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("$first 至 $last", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = { viewModel.dates(null, null) }) { Text("清除日期") }
+        }
+        if (datePicker) DateRangePickerSheet(first, last, { datePicker = false }) { a, b ->
+            datePicker = false
+            viewModel.dates(a, b)
+        }
+        if (page.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         when {
-            query.isBlank() && selectedCategoryId == null -> SearchHint()
+            filter.empty -> SearchHint()
+            page.loading && results.isEmpty() -> Unit
             results.isEmpty() -> NoSearchResult(
                 query = query,
                 hasCategoryFilter = selectedCategoryId != null,
             )
             else -> SearchResultList(
                 results = results,
+                totals = page.totals,
+                more = viewModel::more,
+                listState = listState,
                 query = query,
                 onOpenEvent = onOpenEvent,
             )
@@ -345,197 +373,6 @@ private fun SearchBar(
                 focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
-        )
-    }
-}
-
-@Composable
-private fun SearchResultList(
-    results: List<TimelineEvent>,
-    query: String,
-    onOpenEvent: (Long) -> Unit,
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
-    ) {
-        item(key = "count") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "找到 " + results.size + " 条记录",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "共 " + DateTimeFormat.durationText(
-                        results.sumOf { it.event.durationMillis },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-        items(items = results, key = { it.event.id }) { item ->
-            SearchResultRow(
-                item = item,
-                query = query,
-                onClick = { onOpenEvent(item.event.id) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SearchResultRow(
-    item: TimelineEvent,
-    query: String,
-    onClick: () -> Unit,
-) {
-    val event = item.event
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Box(modifier = Modifier.padding(top = 7.dp)) {
-                CategoryDot(colorHex = item.categoryColor, size = 8.dp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = event.note?.let { highlightMatches(it, query) } ?: AnnotatedString("无备注"),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (event.note != null) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = item.categoryPath,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = DateTimeFormat.datePart(event.startAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = DateTimeFormat.rangeText(event.startAt, event.endAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 42.dp)
-                .height(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
-    }
-}
-
-/** 把命中的关键词标出来；长备注里一眼能看到匹配位置。 */
-@Composable
-private fun highlightMatches(text: String, query: String): AnnotatedString {
-    val needle = query.trim()
-    if (needle.isEmpty()) return AnnotatedString(text)
-    val background = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-    val color = MaterialTheme.colorScheme.onSurface
-    val lowerText = text.lowercase()
-    val lowerNeedle = needle.lowercase()
-    return buildAnnotatedString {
-        var cursor = 0
-        while (cursor < text.length) {
-            val index = lowerText.indexOf(lowerNeedle, cursor)
-            if (index < 0) {
-                append(text.substring(cursor))
-                break
-            }
-            append(text.substring(cursor, index))
-            withStyle(
-                SpanStyle(
-                    color = color,
-                    background = background,
-                    fontWeight = FontWeight.Medium,
-                ),
-            ) {
-                append(text.substring(index, index + needle.length))
-            }
-            cursor = index + needle.length
-        }
-    }
-}
-
-@Composable
-private fun SearchHint() {    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 36.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = "搜索备注",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-    }
-}
-
-@Composable
-private fun NoSearchResult(
-    query: String,
-    hasCategoryFilter: Boolean,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 36.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = "没有找到",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = if (query.isBlank()) {
-                if (hasCategoryFilter) {
-                    "这个分类下还没有记录。"
-                } else {
-                    "还没有可以筛选的记录。"
-                }
-            } else {
-                "没有备注包含「" + query.trim() + "」。" +
-                    if (hasCategoryFilter) "也可以清除分类筛选后再试。" else ""
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

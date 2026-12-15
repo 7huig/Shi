@@ -46,6 +46,7 @@ object CategoryHeatmapBuilder {
         endDate: LocalDate,
         zone: ZoneId,
         dayCount: Int = DEFAULT_DAYS,
+        now: Long = Long.MAX_VALUE,
     ): List<CategoryHeatmap> {
         val enabled = plans.filter { it.heatmapEnabled && tree.find(it.categoryId) != null }
         if (enabled.isEmpty()) return emptyList()
@@ -57,7 +58,7 @@ object CategoryHeatmapBuilder {
 
         // categoryId -> (本地日期 -> 直接记录毫秒数)。跨天事件在循环里切开。
         val direct = HashMap<Long, HashMap<LocalDate, Long>>()
-        clipTo(events, from, until).forEach { item ->
+        clipTo(events, from, minOf(until, now)).forEach { item ->
             var cursor = item.start
             while (cursor < item.end) {
                 val date = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()

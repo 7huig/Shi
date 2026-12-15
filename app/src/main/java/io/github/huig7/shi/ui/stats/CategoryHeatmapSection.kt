@@ -1,7 +1,8 @@
 package io.github.huig7.shi.ui.stats
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,47 +12,35 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.huig7.shi.domain.plan.CategoryHeatmap
 import io.github.huig7.shi.ui.home.CategoryDot
 import io.github.huig7.shi.util.DateTimeFormat
+import java.time.LocalDate
 
-/** 時計页顶部的分类热力图：只为在目标与提醒里显式开启的分类出现。 */
 @Composable
 fun CategoryHeatmapSection(heatmaps: List<CategoryHeatmap>) {
     if (heatmaps.isEmpty()) return
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "分类热力图",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(4.dp))
-        heatmaps.forEach { heatmap ->
-            HeatmapRow(heatmap)
-        }
-    }
+    heatmaps.forEach { HeatmapRow(it) }
 }
 
 @Composable
 private fun HeatmapRow(heatmap: CategoryHeatmap) {
+    var picked by remember(heatmap.categoryId, heatmap.days.size) { mutableStateOf<LocalDate?>(null) }
     val accent = Color(heatmap.colorHex)
     Column(
         modifier = Modifier
@@ -78,11 +67,17 @@ private fun HeatmapRow(heatmap: CategoryHeatmap) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        HeatmapGrid(heatmap = heatmap, accent = accent)
+        Row(Modifier.width((heatmap.days.size / 7 * 11).dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            heatmap.days.map { it.date.monthValue }.distinct().forEach {
+                Text("${it}月", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        HeatmapGrid(heatmap, accent, { picked = it })
         Spacer(Modifier.height(4.dp))
         Text(
-            text = DateTimeFormat.monthDay(heatmap.days.last().date),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            text = heatmap.days.find { it.date == picked }?.let { "${it.date} · ${totalText(it.millis)}" }
+                ?: "${heatmap.days.first().date} 至 ${heatmap.days.last().date}",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -94,7 +89,7 @@ private fun HeatmapRow(heatmap: CategoryHeatmap) {
  * 用 Canvas 一次画完，避免一百多个 Box 在滚动列表里反复测量。
  */
 @Composable
-private fun HeatmapGrid(heatmap: CategoryHeatmap, accent: Color) {
+private fun HeatmapGrid(heatmap: CategoryHeatmap, accent: Color, pick: (LocalDate) -> Unit) {
     val days = heatmap.days
     if (days.isEmpty()) return
     val rows = 7
@@ -109,7 +104,16 @@ private fun HeatmapGrid(heatmap: CategoryHeatmap, accent: Color) {
     Canvas(
         modifier = Modifier
             .width(gridWidth)
-            .height(gridHeight),
+            .height(gridHeight)
+            .semantics { contentDescription = "最近 $columns 周，${heatmap.activeDays} 天有记录" }
+            .pointerInput(days) {
+                fun dateAt(at: Offset): LocalDate {
+                    val col = (at.x / size.width * columns).toInt().coerceIn(0, columns - 1)
+                    val row = (at.y / size.height * rows).toInt().coerceIn(0, rows - 1)
+                    return days[(col * rows + row).coerceAtMost(days.lastIndex)].date
+                }
+                detectTapGestures(onTap = { pick(dateAt(it)) })
+            },
     ) {
         val cellPx = cell.toPx()
         val gapPx = gap.toPx()

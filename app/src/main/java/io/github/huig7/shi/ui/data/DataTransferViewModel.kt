@@ -8,90 +8,86 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.huig7.shi.data.repository.TimeLogRepository
-import io.github.huig7.shi.data.transfer.TransferJson
+import io.github.huig7.shi.data.transfer.*
 import io.github.huig7.shi.domain.model.ImportMode
+import io.github.huig7.shi.domain.model.LedgerSnapshot
+import io.github.huig7.shi.util.DateTimeFormat
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 导入 / 导出的状态：busy 期间按钮禁用，message 直接显示在卡片里。 */
 data class DataTransferState(
+    val preview: LedgerSnapshot? = null,
+    val span: String = "",
     val busy: Boolean = false,
     val message: String? = null,
     val isError: Boolean = false,
 )
 
-/**
- * SAF（Storage Access Framework）文件读写 + 仓库快照 / 恢复。
- *
- * 导出：repository.snapshot() -> TransferJson.encode -> contentResolver.openOutputStream
- * 导入：contentResolver.openInputStream -> TransferJson.decode -> repository.restore
- * 文件读写都放在 Dispatchers.IO，UI 线程只更新状态。
- */
+/** SAF 流式导入导出。在 IO 线程校验一次，确认后提交同一份快照。 */
 class DataTransferViewModel(private val repository: TimeLogRepository) : ViewModel() {
 
     private val _state = MutableStateFlow(DataTransferState())
     val state: StateFlow<DataTransferState> = _state.asStateFlow()
 
-    fun export(context: Context, uri: Uri) {
+    private fun perform(operation: String, work: suspend () -> DataTransferState) {
         if (_state.value.busy) return
-        _state.update { it.copy(busy = true, message = null, isError = false) }
-        val appContext = context.applicationContext ?: context
+        _state.value = DataTransferState(busy = true)
         viewModelScope.launch {
-            val error = withContext(Dispatchers.IO) {
-                runCatching {
-                    val json = TransferJson.encode(repository.snapshot())
-                    val output = appContext.contentResolver.openOutputStream(uri)
-                        ?: throw IOException("无法打开目标文件")
-                    output.use { stream ->
-                        stream.write(json.toByteArray(Charsets.UTF_8))
-                        stream.flush()
-                    }
-                }.exceptionOrNull()
-            }
-            if (error == null) {
-                _state.update { it.copy(busy = false, message = "已导出", isError = false) }
-            } else {
-                _state.update { it.copy(busy = false, message = exportMessage(error), isError = true) }
+            _state.value = try {
+                withContext(Dispatchers.IO) { work() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val reason = when (e) {
+                    is SecurityException -> "没有访问该文件的权限"
+                    is IllegalArgumentException -> e.message ?: "数据无效"
+                    else -> "请检查备份格式、文件权限及可用空间"
+                }
+                DataTransferState(message = "$operation 失败，$reason", isError = true)
             }
         }
     }
 
-    fun import(context: Context, uri: Uri, mode: ImportMode) {
-        if (_state.value.busy) return
-        _state.update { it.copy(busy = true, message = null, isError = false) }
-        val appContext = context.applicationContext ?: context
-        viewModelScope.launch {
-            val error = withContext(Dispatchers.IO) {
-                runCatching {
-                    val input = appContext.contentResolver.openInputStream(uri)
-                        ?: throw IOException("无法打开所选文件")
-                    val text = input.use { stream -> stream.readBytes().toString(Charsets.UTF_8) }
-                    val snapshot = TransferJson.decode(text)
-                    repository.restore(snapshot, mode)
-                }.exceptionOrNull()
-            }
-            if (error == null) {
-                _state.update { it.copy(busy = false, message = "已导入", isError = false) }
-            } else {
-                _state.update { it.copy(busy = false, message = importMessage(error), isError = true) }
-            }
+    fun export(context: Context, uri: Uri) = perform("导出") {
+        val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
+        output.bufferedWriter().use { repository.export(it) }
+        DataTransferState(message = "已导出")
+    }
+
+    fun preview(context: Context, uri: Uri?) = perform("读取") {
+        val input = if (uri == null) AutomaticBackup.recovery(context).inputStream()
+            else context.contentResolver.openInputStream(uri) ?: throw IOException()
+        val snapshot = input.bufferedReader().use(BackupStream::read)
+        val span = if (snapshot.events.isEmpty()) "" else {
+            val start = snapshot.events.minOf { it.startAt }
+            val end = snapshot.events.maxOf { it.endAt }
+            DateTimeFormat.isoDate(start) + " 至 " + DateTimeFormat.isoDate(end)
+        }
+        DataTransferState(preview = snapshot, span = span)
+    }
+
+    fun dismiss() { if (!_state.value.busy) _state.value = DataTransferState() }
+
+    fun restore(context: Context, mode: ImportMode) {
+        val snapshot = _state.value.preview ?: return
+        perform("导入（写入 0 条，跳过 0 条，失败 ${snapshot.events.size} 条，整批取消）") {
+            val restore = io.github.huig7.shi.domain.usecase.RestoreBackupUseCase(repository)
+            val result = restore(snapshot, mode) { AutomaticBackup.retainCurrent(context, repository) }
+            DataTransferState(message = "写入 ${result.inserted} 条，跳过 ${result.skipped} 条，失败 0 条")
         }
     }
 
-    private fun exportMessage(error: Throwable): String =
-        if (error is SecurityException) "没有访问该文件的权限" else "导出失败，请重试"
-
-    private fun importMessage(error: Throwable): String {
-        if (error is SecurityException) return "没有访问该文件的权限"
-        val message = (error as? IllegalArgumentException)?.message
-        if (!message.isNullOrBlank()) return message
-        return "导入失败，请重试"
+    fun auto(context: Context, folder: Uri?) = perform("设置自动备份") {
+        AutomaticBackup.configure(context, folder)
+        if (folder != null) AutomaticBackup.run(context, repository)
+        DataTransferState(message = if (folder == null) "已关闭自动备份" else "已开启自动备份")
     }
 
     companion object {

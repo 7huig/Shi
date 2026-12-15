@@ -1,16 +1,18 @@
 package io.github.huig7.shi.ui.record
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.huig7.shi.data.repository.SaveEventResult
 import io.github.huig7.shi.data.repository.TimeLogRepository
+import io.github.huig7.shi.data.repository.UndoSave
 import io.github.huig7.shi.domain.OverlapPlan
-import io.github.huig7.shi.domain.model.CategoryTree
 import io.github.huig7.shi.domain.model.Event
-import io.github.huig7.shi.domain.resolveOverlap
+import io.github.huig7.shi.domain.usecase.SaveEventUseCase
 import io.github.huig7.shi.ui.home.EditorTarget
 import io.github.huig7.shi.util.DateTimeFormat
 import java.time.LocalDate
@@ -19,7 +21,7 @@ import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +29,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
+class RecordViewModel(private val repository: TimeLogRepository, private val handle: SavedStateHandle = SavedStateHandle()) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RecordUiState())
     val uiState: StateFlow<RecordUiState> = _uiState.asStateFlow()
@@ -36,18 +38,23 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
     private var saveJob: Job? = null
     private var activeTarget: EditorTarget? = null
     private var sessionCounter = 0L
-    private var pendingSave: PendingSave? = null
+    private val saveEvent = SaveEventUseCase(repository)
+    private var pendingSave: SaveEventUseCase.Request? = null
 
-    private val quickResults = Channel<QuickRecordResult>(Channel.BUFFERED)
-    val quickRecordResults: Flow<QuickRecordResult> = quickResults.receiveAsFlow()
+    private val undoResults = Channel<UndoSave>(Channel.BUFFERED)
+    val saves = undoResults.receiveAsFlow()
+    private var original: Event? = null
+    private val drafts = RecordDraft(handle, repository, viewModelScope, _uiState)
+    val resumedTarget get() = drafts.resumedTarget
 
     init {
+        drafts.watchDraft()
         viewModelScope.launch {
-            repository.categoryTree.collect { tree ->
+            combine(repository.categoryTree, uiState.map { it.eventId }.distinctUntilChanged()) { all, id ->
+                if (id == null) all.active() else all
+            }.collect { tree ->
                 _uiState.update { state ->
-                    val stillValid = state.selectedCategoryId?.takeIf { tree.find(it) != null }
-                    val selected = stillValid ?: defaultCategoryId(tree)
-                    state.copy(tree = tree, selectedCategoryId = selected)
+                    state.copy(tree = tree, selectedCategoryId = state.selectedCategoryId?.takeIf { tree.find(it) != null })
                 }
             }
         }
@@ -59,17 +66,17 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
         loadJob?.cancel()
         saveJob?.cancel()
         pendingSave = null
+        original = null
         activeTarget = target
         val session = ++sessionCounter
         _uiState.update { current ->
             RecordUiState(
                 tree = current.tree,
-                selectedCategoryId = current.selectedCategoryId,
                 isLoading = true,
             )
         }
         when (target) {
-            is EditorTarget.New -> startNew(target, session)
+            is EditorTarget.New -> if (drafts.draft != null) drafts.restoreDraft() else startNew(target, session)
             is EditorTarget.Edit -> startEdit(target.eventId, session)
         }
     }
@@ -89,26 +96,24 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
                     endTime = endLocal.toLocalTime().withSecond(0).withNano(0),
                     selectedCategoryId = prefill.categoryId ?: it.selectedCategoryId,
                     isGapFill = prefill.isGapFill,
-                    needsReview = prefill.needsReview,
-                    wholeGapStartAt = prefill.wholeGapStartAt,
-                    wholeGapEndAt = prefill.wholeGapEndAt,
                     isLoading = false,
                     isReady = true,
                 )
             }
             return
         }
-        startNewNow(session)
+        startNewNow(session, prefill.categoryId)
     }
 
-    private fun startNewNow(session: Long) {
+    private fun startNewNow(session: Long, categoryId: Long?) {
         val now = LocalDateTime.now(DateTimeFormat.zone()).withSecond(0).withNano(0)
-        val fallbackStart = now.minusMinutes(30)
+        val fallbackStart = now.toLocalDate().atStartOfDay()
         updateSession(session) {
             it.copy(
                 isEditing = false,
                 eventId = null,
                 note = "",
+                selectedCategoryId = categoryId,
                 startDate = fallbackStart.toLocalDate(),
                 startTime = fallbackStart.toLocalTime(),
                 endDate = now.toLocalDate(),
@@ -118,21 +123,13 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
         loadJob = viewModelScope.launch {
             try {
                 val nowMillis = DateTimeFormat.toEpochMillis(now.toLocalDate(), now.toLocalTime())
-                val lastEnd = repository.latestEventEnd()
-                val lastCategory = repository.latestCategoryId()
-                    ?.takeIf { candidate -> _uiState.value.tree.find(candidate) != null }
-                val startMillis = if (lastEnd in (nowMillis - 12 * 3_600_000L)..(nowMillis - 60_000L)) {
-                    lastEnd
-                } else {
-                    nowMillis - 30 * 60_000L
-                }
-                val startLocal = DateTimeFormat.toLocalDateTime(startMillis)
+                val lastEnd = repository.latestEventEnd(nowMillis)
+                val startLocal = alignedStart(now, lastEnd)
                 updateSession(session) { state ->
                     if (state.timeDirty) {
                         state.copy(
                             isLoading = false,
                             isReady = true,
-                            selectedCategoryId = lastCategory ?: state.selectedCategoryId,
                         )
                     } else {
                         state.copy(
@@ -140,7 +137,6 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
                             startTime = startLocal.toLocalTime().withSecond(0).withNano(0),
                             endDate = now.toLocalDate(),
                             endTime = now.toLocalTime(),
-                            selectedCategoryId = lastCategory ?: state.selectedCategoryId,
                             isLoading = false,
                             isReady = true,
                         )
@@ -149,7 +145,7 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                // 自动续接失败时保留半小时前的可用默认值。
+                // 自动续接失败时保留今日零点。
                 updateSession(session) { it.copy(isLoading = false, isReady = true) }
             }
         }
@@ -170,6 +166,7 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
                     }
                     return@launch
                 }
+                original = event
                 val startLocal = DateTimeFormat.toLocalDateTime(event.startAt)
                 val endLocal = DateTimeFormat.toLocalDateTime(event.endAt)
                 updateSession(session) {
@@ -186,6 +183,7 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
                         isReady = true,
                     )
                 }
+                drafts.restoreDraft()
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -227,19 +225,8 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
 
     private fun updateStart(date: LocalDate, time: LocalTime) {
         _uiState.update { state ->
-            val startMillis = DateTimeFormat.toEpochMillis(date, time)
-            val endMillis = DateTimeFormat.toEpochMillis(state.endDate, state.endTime)
-            val updated = if (endMillis <= startMillis) {
-                val endLocal = DateTimeFormat.toLocalDateTime(startMillis + 30 * 60_000L)
-                state.copy(
-                    startDate = date,
-                    startTime = time,
-                    endDate = endLocal.toLocalDate(),
-                    endTime = endLocal.toLocalTime(),
-                )
-            } else {
-                state.copy(startDate = date, startTime = time)
-            }
+            val endDate = maxOf(date, state.endDate)
+            val updated = state.copy(startDate = date, startTime = time, endDate = endDate)
             updated.copy(isDirty = true, timeDirty = true, timeError = false, errorMessage = null)
         }
     }
@@ -268,82 +255,29 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
         }
     }
 
-    /** 长空档只预填了尾部时，一键把开始时间改成整段空档的起点。 */
-    fun fillWholeGap() {
-        val state = _uiState.value
-        val startAt = state.wholeGapStartAt ?: return
-        val endAt = state.wholeGapEndAt ?: return
-        val startLocal = DateTimeFormat.toLocalDateTime(startAt)
-        val endLocal = DateTimeFormat.toLocalDateTime(endAt)
-        _uiState.update {
-            it.copy(
-                startDate = startLocal.toLocalDate(),
-                startTime = startLocal.toLocalTime().withSecond(0).withNano(0),
-                endDate = endLocal.toLocalDate(),
-                endTime = endLocal.toLocalTime().withSecond(0).withNano(0),
-                wholeGapStartAt = null,
-                wholeGapEndAt = null,
-                isDirty = true,
-                timeDirty = true,
-                timeError = false,
-                errorMessage = null,
-            )
-        }
-    }
+    fun endNow() = setEnd(System.currentTimeMillis())
 
-    /**
-     * 快速记录：以「现在」为结束、往前 [minutes] 分钟，直接写入。
-     *
-     * 与已有记录重叠时不让用户盲选覆盖，而是把区间和分类交回完整表单确认。
-     */
-    fun quickSave(categoryId: Long, minutes: Int) {
-        if (minutes <= 0) return
-        viewModelScope.launch {
-            val endAt = System.currentTimeMillis().let { it - it % 60_000L }
-            val startAt = endAt - minutes * 60_000L
-            try {
-                val others = repository.getOverlappingEvents(startAt, endAt, -1L)
-                val plan = resolveOverlap(startAt, endAt, others)
-                if (plan.victims.isNotEmpty() || plan.updates.isNotEmpty() || plan.clones.isNotEmpty()) {
-                    // 快速记录不静默裁剪已有记录；任何重叠都回到完整表单确认时间范围。
-                    quickResults.send(
-                        QuickRecordResult.NeedsReview(startAt, endAt, categoryId),
-                    )
-                    return@launch
-                }
-                when (val result = repository.saveEventResolved(
-                    id = null,
-                    note = null,
-                    startAt = startAt,
-                    endAt = endAt,
-                    categoryId = categoryId,
-                    plan = plan,
-                )) {
-                    is SaveEventResult.Saved -> {
-                        quickResults.send(QuickRecordResult.Saved(result.id, minutes))
-                    }
-                    else -> quickResults.send(QuickRecordResult.Failed("保存失败，请重试"))
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                quickResults.send(QuickRecordResult.Failed("保存失败，请重试"))
-            }
-        }
+    private fun setEnd(millis: Long) {
+        val time = DateTimeFormat.toLocalDateTime(millis)
+        onEndDateSelected(time.toLocalDate())
+        onEndTimeSelected(time.toLocalTime())
     }
 
     fun save() {
         val state = _uiState.value
         if (!state.isReady || state.isSaving || pendingSave != null) return
         val categoryId = state.selectedCategoryId ?: return
-        val startAt = DateTimeFormat.toEpochMillis(state.startDate, state.startTime)
-        val endAt = DateTimeFormat.toEpochMillis(state.endDate, state.endTime)
+        val unchanged = original?.takeIf { !state.timeDirty ||
+            (it.startAt == DateTimeFormat.toEpochMillis(state.startDate, state.startTime) &&
+                it.endAt == DateTimeFormat.toEpochMillis(state.endDate, state.endTime)) }
+        val startAt = unchanged?.startAt ?: DateTimeFormat.toEpochMillis(state.startDate, state.startTime)
+        val endAt = unchanged?.endAt ?: DateTimeFormat.toEpochMillis(state.endDate, state.endTime)
         if (endAt <= startAt) {
             _uiState.update { it.copy(timeError = true) }
             return
         }
         val session = sessionCounter
-        val pending = PendingSave(
+        val pending = SaveEventUseCase.Request(
             session = session,
             id = state.eventId,
             note = state.note,
@@ -355,23 +289,15 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
         _uiState.update { it.copy(isSaving = true, timeError = false, errorMessage = null) }
         saveJob = viewModelScope.launch {
             try {
-                val others = repository.getOverlappingEvents(startAt, endAt, state.eventId ?: -1L)
+                val plan = saveEvent.preview(pending, unchanged)
                 if (!isCurrent(session)) return@launch
-                val plan = resolveOverlap(startAt, endAt, others)
-                if (plan.victims.isNotEmpty()) {
+                if (plan != OverlapPlan()) {
                     pendingSave = pending.copy(plan = plan)
                     updateSession(session) {
-                        it.copy(isSaving = false, pendingOverwrite = plan.victims)
+                        it.copy(isSaving = false, pendingPlan = plan, pendingOverwrite = plan.victims + plan.updates.map { u -> u.event })
                     }
                 } else {
-                    val result = repository.saveEventResolved(
-                        id = pending.id,
-                        note = pending.note,
-                        startAt = pending.startAt,
-                        endAt = pending.endAt,
-                        categoryId = pending.categoryId,
-                        plan = plan,
-                    )
+                    val result = saveEvent.commit(pending.copy(plan = plan))
                     handleSaveResult(result, session)
                 }
             } catch (error: CancellationException) {
@@ -381,7 +307,7 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
                 updateSession(session) {
                     it.copy(
                         isSaving = false,
-                        pendingOverwrite = emptyList(),
+                        pendingPlan = null, pendingOverwrite = emptyList(),
                         errorMessage = "保存失败，请重试",
                     )
                 }
@@ -392,18 +318,11 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
     fun confirmOverwrite() {
         val pending = pendingSave ?: return
         if (_uiState.value.isSaving || pending.session != sessionCounter) return
-        val plan = pending.plan ?: return
+        if (pending.plan == null) return
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         saveJob = viewModelScope.launch {
             try {
-                val result = repository.saveEventResolved(
-                    id = pending.id,
-                    note = pending.note,
-                    startAt = pending.startAt,
-                    endAt = pending.endAt,
-                    categoryId = pending.categoryId,
-                    plan = plan,
-                )
+                val result = saveEvent.commit(pending)
                 handleSaveResult(result, pending.session)
             } catch (error: CancellationException) {
                 throw error
@@ -419,12 +338,14 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
     private fun handleSaveResult(result: SaveEventResult, session: Long) {
         when (result) {
             is SaveEventResult.Saved -> {
+                result.undo?.let { undoResults.trySend(it) }
+                drafts.clear()
                 pendingSave = null
                 updateSession(session) {
                     it.copy(
                         isSaving = false,
                         saved = true,
-                        pendingOverwrite = emptyList(),
+                        pendingPlan = null, pendingOverwrite = emptyList(),
                         errorMessage = null,
                     )
                 }
@@ -436,7 +357,7 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
                     it.copy(
                         isSaving = false,
                         isReady = false,
-                        pendingOverwrite = emptyList(),
+                        pendingPlan = null, pendingOverwrite = emptyList(),
                         errorMessage = "记录已不存在，请关闭后重试",
                     )
                 }
@@ -447,7 +368,7 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
                 updateSession(session) {
                     it.copy(
                         isSaving = false,
-                        pendingOverwrite = emptyList(),
+                        pendingPlan = null, pendingOverwrite = emptyList(),
                         errorMessage = "重叠记录已变化，请重新保存",
                     )
                 }
@@ -458,11 +379,12 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
     fun dismissOverwrite() {
         pendingSave = null
         _uiState.update {
-            it.copy(isSaving = false, pendingOverwrite = emptyList(), errorMessage = null)
+            it.copy(isSaving = false, pendingPlan = null, pendingOverwrite = emptyList(), errorMessage = null)
         }
     }
 
     fun reset() {
+        drafts.clear()
         activeTarget = null
         sessionCounter++
         loadJob?.cancel()
@@ -471,7 +393,6 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
         _uiState.update { current ->
             RecordUiState(
                 tree = current.tree,
-                selectedCategoryId = current.selectedCategoryId,
             )
         }
     }
@@ -484,25 +405,16 @@ class RecordViewModel(private val repository: TimeLogRepository) : ViewModel() {
         _uiState.update(transform)
     }
 
-    private fun defaultCategoryId(tree: CategoryTree): Long? {
-        return tree.flatten().firstOrNull { it.first.children.isEmpty() }
-            ?.first?.category?.id
-            ?: tree.roots.firstOrNull()?.category?.id
-    }
-
-    private data class PendingSave(
-        val session: Long,
-        val id: Long?,
-        val note: String?,
-        val startAt: Long,
-        val endAt: Long,
-        val categoryId: Long,
-        val plan: OverlapPlan?,
-    )
-
     companion object {
         fun factory(repository: TimeLogRepository): ViewModelProvider.Factory = viewModelFactory {
-            initializer { RecordViewModel(repository) }
+            initializer { RecordViewModel(repository, createSavedStateHandle()) }
         }
     }
+}
+
+internal fun alignedStart(now: LocalDateTime, lastEnd: Long): LocalDateTime {
+    val end = DateTimeFormat.toLocalDateTime(lastEnd)
+    return if (lastEnd > 0 && end.toLocalDate() == now.toLocalDate() && end <= now) {
+        end.withSecond(0).withNano(0)
+    } else now.toLocalDate().atStartOfDay()
 }

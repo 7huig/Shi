@@ -30,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,8 +60,8 @@ fun RecordSheet(
     onStartTimeSelected: (LocalTime) -> Unit,
     onEndDateSelected: (LocalDate) -> Unit,
     onEndTimeSelected: (LocalTime) -> Unit,
-    onFillWholeGap: () -> Unit,
     onSave: () -> Unit,
+    onNow: () -> Unit,
     onDelete: () -> Unit,
     onConfirmOverwrite: () -> Unit,
     onCancelOverwrite: () -> Unit,
@@ -76,6 +75,7 @@ fun RecordSheet(
     }
     val startAt = DateTimeFormat.toEpochMillis(state.startDate, state.startTime)
     val endAt = DateTimeFormat.toEpochMillis(state.endDate, state.endTime)
+    val invalidRange = endAt <= startAt && (!state.isEditing || state.timeDirty)
     val durationLabel = if (endAt > startAt) {
         "共 ${DateTimeFormat.durationText(endAt - startAt)}"
     } else {
@@ -83,7 +83,6 @@ fun RecordSheet(
     }
     val title = when {
         state.isEditing -> "编辑记录"
-        state.needsReview -> "确认这段时间"
         state.isGapFill -> "记录这段时间"
         else -> "记录一段"
     }
@@ -160,21 +159,6 @@ fun RecordSheet(
                     }
 
                     Spacer(Modifier.height(14.dp))
-                    if (state.needsReview) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "这段时间和已有记录重叠；保存时相邻记录会自动让路，请先确认开始 / 结束时间。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
-                    }
                     CategoryCascadePicker(
                         tree = state.tree,
                         selectedId = state.selectedCategoryId,
@@ -195,28 +179,13 @@ fun RecordSheet(
                         date = state.endDate,
                         time = state.endTime,
                         supportingText = durationLabel,
+                        onNow = onNow,
                         onDateClick = { picker = PickerTarget.EndDate },
                         onTimeClick = { picker = PickerTarget.EndTime },
                     )
-                    if (state.wholeGapStartAt != null && state.wholeGapEndAt != null) {
-                        TextButton(
-                            onClick = onFillWholeGap,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = 0.dp,
-                                vertical = 4.dp,
-                            ),
-                        ) {
-                            Text(
-                                text = "补齐整段（" +
-                                    DateTimeFormat.durationText(
-                                        state.wholeGapStartAt,
-                                        state.wholeGapEndAt,
-                                    ) + "）",
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                    if (state.timeError) {
+                    if (state.conflicts > 0) Text("与 ${state.conflicts} 条记录重叠，保存前可预览调整",
+                        color = MaterialTheme.colorScheme.tertiary)
+                    if (state.timeError || invalidRange) {
                         Text(
                             text = "结束时间需要晚于开始时间",
                             style = MaterialTheme.typography.labelSmall,
@@ -256,7 +225,7 @@ fun RecordSheet(
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = onSave,
-                            enabled = state.isReady && !state.isSaving,
+                            enabled = state.isReady && !state.isSaving && state.selectedCategoryId != null && !invalidRange,
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier.height(48.dp).widthIn(min = 112.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -300,10 +269,10 @@ fun RecordSheet(
         )
     }
 
-    // 保存时如果会整段盖掉已有记录，先让用户确认；单侧裁剪 / 拆分不需要打扰。
+    // 保存时如果会整段盖掉已有记录，先让用户确认；同时预览裁剪和拆分。
     if (state.pendingOverwrite.isNotEmpty()) {
         OverlapConfirmDialog(
-            victims = state.pendingOverwrite,
+            plan = state.pendingPlan ?: return,
             isSaving = state.isSaving,
             errorMessage = state.errorMessage,
             onConfirm = onConfirmOverwrite,

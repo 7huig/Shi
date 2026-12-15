@@ -52,9 +52,9 @@ private const val RING_MIN_ANGLE = 1f
 private val RING_INNER_RATIOS = floatArrayOf(0.46f, 0.68f, 0.84f)
 private val RING_OUTER_RATIOS = floatArrayOf(0.68f, 0.84f, 1.0f)
 
-/** 弧段在分类树中的索引路径；不能只用分类 ID，因为多个未知分类根可能共用占位 ID。 */
+/** 弧段在分类树中的分类 ID 路径；不能只用分类 ID，因为多个未知分类根可能共用占位 ID。 */
 internal data class RingSegment(
-    val path: List<Int>,
+    val path: List<Long>,
     val usage: CategoryUsage,
     val layer: Int,
     val startAngle: Float,
@@ -66,7 +66,7 @@ internal fun RingSection(
     summary: StatsSummary,
     segments: List<RingSegment>,
     selectedSegment: RingSegment?,
-    onSegmentSelected: (List<Int>?) -> Unit,
+    onSegmentSelected: (List<Long>?) -> Unit,
 ) {
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
@@ -237,13 +237,14 @@ private fun DrawScope.drawRingTrack(layer: Int, center: Offset, radius: Float, c
 }
 
 /** 预先展开弧段，让绘制、触摸命中与无障碍操作共享同一组几何数据。 */
-internal fun buildRingSegments(roots: List<CategoryUsage>): List<RingSegment> {
+internal fun buildRingSegments(roots: List<CategoryUsage>, total: Long = roots.sumOf { it.millis }): List<RingSegment> {
     val segments = mutableListOf<RingSegment>()
     appendRingSegments(
         usages = roots,
         layer = 0,
         startAngle = -90f,
         totalSweep = 360f,
+        totalMillis = total,
         parentPath = emptyList(),
         segments = segments,
     )
@@ -255,16 +256,16 @@ private fun appendRingSegments(
     layer: Int,
     startAngle: Float,
     totalSweep: Float,
-    parentPath: List<Int>,
+    totalMillis: Long,
+    parentPath: List<Long>,
     segments: MutableList<RingSegment>,
 ) {
     if (layer >= RING_LAYER_COUNT || usages.isEmpty()) return
-    val totalMillis = usages.sumOf { it.millis }
     if (totalMillis <= 0L) return
 
     var cursor = startAngle
     usages.forEachIndexed { index, usage ->
-        val path = parentPath + index
+        val path = parentPath + usage.categoryId.takeIf { it > 0L }.let { it ?: -(index + 1L) }
         val sweep = (totalSweep.toDouble() * usage.millis.toDouble() / totalMillis.toDouble()).toFloat()
         val visibleSweep = (sweep - RING_GAP_ANGLE).coerceAtLeast(RING_MIN_ANGLE).coerceAtMost(sweep)
         if (visibleSweep > 0f) {
@@ -282,6 +283,7 @@ private fun appendRingSegments(
                 layer = layer + 1,
                 startAngle = cursor,
                 totalSweep = sweep,
+                totalMillis = usage.millis,
                 parentPath = path,
                 segments = segments,
             )
