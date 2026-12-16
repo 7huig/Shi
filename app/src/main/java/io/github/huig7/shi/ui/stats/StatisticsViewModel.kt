@@ -273,7 +273,7 @@ private val yearFormatter = DateTimeFormatter.ofPattern("yyyy年", Locale.SIMPLI
 /**
  * 范围导航条上的文案。
  *
- * - DAY：同年「11月1日 周日」，跨年「2025年11月1日 周日」，今天加「今天 · 」前缀
+ * - DAY：同年「11月1日 周日」，跨年「2025年11月1日 周日」，今天和昨天以相对日期替代星期
  * - WEEK / CUSTOM：同日历年「10月1日 – 10月15日」，跨年两端都带年份
  * - MONTH：「2026年11月」
  * - YEAR：「2026年」
@@ -293,12 +293,12 @@ internal fun statsLabel(window: StatsWindow, now: Long, zone: ZoneId): String {
 }
 
 private fun dayLabel(date: LocalDate, today: LocalDate): String {
-    val text = if (date.year == today.year) {
-        dayMonthWeekdayFormatter.format(date)
-    } else {
-        fullDayMonthWeekdayFormatter.format(date)
+    if (date == today || date == today.minusDays(1)) {
+        val year = if (date.year != today.year) "${date.year}年" else ""
+        return DateTimeFormat.sectionSubtitle(date, today) + " · " + year + DateTimeFormat.monthDay(date)
     }
-    return if (date == today) "今天 · $text" else text
+    return if (date.year == today.year) dayMonthWeekdayFormatter.format(date)
+        else fullDayMonthWeekdayFormatter.format(date)
 }
 
 /** 聚焦分类到根的分类链；[categoryId] 为 null（根层）或分类已不存在时返回空。 */

@@ -1,6 +1,5 @@
 package io.github.huig7.shi.ui.stats
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,7 +12,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,16 +56,20 @@ private const val MAX_DRILL_LEVELS = 2
 @Composable
 fun StatisticsScreen(
     state: StatisticsUiState,
+    todayRequest: Int,
     onModeSelected: (StatsMode) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onToday: () -> Unit,
     onCustomRangeSelected: (LocalDate, LocalDate) -> Unit,
     onCategoryDrilled: (Long) -> Unit,
     onDrillUp: () -> Unit,
     onCrumbSelected: (Int) -> Unit,
 ) {
     val summary = state.summary
+    val scroll = rememberScrollState()
+    androidx.compose.runtime.LaunchedEffect(state.window, todayRequest) {
+        scroll.scrollTo(0)
+    }
     var showRangePicker by remember { mutableStateOf(false) }
     // 窗口或下钻层级改变时立即回到总览；普通数据刷新保留当前选中。
     var selectedRingPath by remember(state.window, state.focusPath) {
@@ -82,7 +88,7 @@ fun StatisticsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(top = 4.dp, bottom = 16.dp),
     ) {
         ModeSelector(
@@ -94,10 +100,8 @@ fun StatisticsScreen(
             label = state.label,
             mode = state.mode,
             canGoNext = state.canGoNext,
-            canGoToday = state.canGoToday,
             onPrevious = onPrevious,
             onNext = onNext,
-            onToday = onToday,
             onEditCustomRange = ::openCustomRangePicker,
         )
         if (state.focusPath.isNotEmpty()) {
@@ -166,31 +170,32 @@ fun StatisticsScreen(
 }
 
 @Composable
-private fun ModeSelector(
-    mode: StatsMode,
+internal fun ModeSelector(
+    mode: StatsMode?,
     onModeSelected: (StatsMode) -> Unit,
     onEditCustomRange: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatsMode.entries.forEach { candidate ->
-            FilterChip(
-                selected = candidate == mode,
-                onClick = {
-                    if (candidate == StatsMode.CUSTOM && mode == StatsMode.CUSTOM) {
-                        onEditCustomRange()
-                    } else {
-                        onModeSelected(candidate)
-                    }
-                },
-                label = { Text(statsModeLabel(candidate), fontSize = 13.sp) },
-            )
+            val active = candidate == mode
+            val colors = MaterialTheme.colorScheme
+            Surface(
+                onClick = { if (candidate == StatsMode.CUSTOM) onEditCustomRange() else onModeSelected(candidate) },
+                shape = RoundedCornerShape(if (active) 24.dp else 12.dp),
+                modifier = Modifier.weight(if (candidate == StatsMode.CUSTOM) 1.65f else 1f),
+                color = if (active) colors.primary else colors.surfaceContainerHigh,
+                contentColor = if (active) colors.onPrimary else colors.onSurface,
+            ) {
+                Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                    Text(statsModeLabel(candidate), fontSize = 14.sp)
+                }
+            }
         }
     }
 }
@@ -204,14 +209,12 @@ private fun statsModeLabel(mode: StatsMode): String = when (mode) {
 }
 
 @Composable
-private fun RangeNav(
+internal fun RangeNav(
     label: String,
     mode: StatsMode,
     canGoNext: Boolean,
-    canGoToday: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onToday: () -> Unit,
     onEditCustomRange: () -> Unit,
 ) {
     Row(
@@ -236,7 +239,7 @@ private fun RangeNav(
                 text = label,
                 // 让长日期先让位给右侧按钮：否则自定义区间的长文案会把「修改 / 今天」挤成竖排。
                 modifier = Modifier.weight(1f, fill = false),
-                fontSize = 17.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -250,20 +253,6 @@ private fun RangeNav(
                 ) {
                     Text(
                         text = "修改",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-            if (canGoToday) {
-                TextButton(
-                    onClick = onToday,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                ) {
-                    Text(
-                        text = "今天",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,

@@ -49,6 +49,7 @@ internal fun CategoryEditorDialog(
     editor: CategoryEditor,
     tree: CategoryTree,
     onNameChange: (String) -> Unit,
+    onIconChange: (String) -> Unit,
     onColorChange: (Long) -> Unit,
     onParentChange: (Long?) -> Unit,
     onDismiss: () -> Unit,
@@ -139,6 +140,8 @@ internal fun CategoryEditorDialog(
                         modifier = Modifier.rotate(if (showColors) 180f else 0f),
                     )
                 }
+                io.github.huig7.shi.ui.common.IconField(editor.iconKey,
+                    editor.parentId?.let(tree::iconFor) ?: "clock", editor.parentId == null, onIconChange)
                 if (showColors) {
                     Spacer(modifier = Modifier.height(4.dp))
                     SolarTermPalette(

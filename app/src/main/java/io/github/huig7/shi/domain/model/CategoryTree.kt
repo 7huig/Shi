@@ -40,6 +40,23 @@ data class CategoryTree(
         return chain.toList()
     }
 
+    /** 空值继承上级，根分类用默认图标。显式隐藏也会被继承。 */
+    fun iconFor(id: Long): String {
+        val chain = chainOf(id)
+        chain.asReversed().firstOrNull { it.category.iconKey.isNotBlank() }?.let { return it.category.iconKey }
+        return when (chain.firstOrNull()?.category?.name) {
+            "工作" -> "brief"
+            "日常", "生活" -> "home"
+            "休息", "睡眠" -> "moon"
+            "学习", "阅读" -> "book"
+            "娱乐", "休闲" -> "game"
+            "运动" -> "walk"
+            "出行" -> "train"
+            "饮食" -> "bowl"
+            else -> "clock"
+        }
+    }
+
     fun pathOf(id: Long): String = pathSegments(id).joinToString(" / ")
 
     fun pathSegments(id: Long): List<String> = chainOf(id).map { it.category.name }

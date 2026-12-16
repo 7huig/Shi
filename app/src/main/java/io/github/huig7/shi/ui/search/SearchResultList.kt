@@ -191,25 +191,10 @@ private fun highlightMatches(text: String, query: String): AnnotatedString {
 }
 
 @Composable
-internal fun SearchHint() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 36.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = "搜索备注",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-    }
-}
-
-@Composable
 internal fun NoSearchResult(
     query: String,
     hasCategoryFilter: Boolean,
+    hasTimeFilter: Boolean,
 ) {
     Column(
         modifier = Modifier
@@ -218,17 +203,19 @@ internal fun NoSearchResult(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "没有找到",
+            text = if (!hasTimeFilter && !hasCategoryFilter && query.isBlank()) "还没有记录" else "没有找到",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = if (query.isBlank()) {
-                if (hasCategoryFilter) {
+                if (hasTimeFilter) {
+                    "这个时间段内没有匹配的记录。"
+                } else if (hasCategoryFilter) {
                     "这个分类下还没有记录。"
                 } else {
-                    "还没有可以筛选的记录。"
+                    "保存后，记录会出现在这里。"
                 }
             } else {
                 "没有备注包含「" + query.trim() + "」。" +

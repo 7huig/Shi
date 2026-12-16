@@ -89,7 +89,7 @@ internal fun RingSection(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 320.dp)
+                .widthIn(max = 268.dp)
                 .fillMaxWidth()
                 .aspectRatio(1f),
             contentAlignment = Alignment.Center,
@@ -142,8 +142,8 @@ internal fun RingSection(
                             color = Color(segment.usage.colorHex).copy(
                                 alpha = if (selectedSegment == null || selected) 1f else 0.55f,
                             ),
-                            startAngle = segment.startAngle,
-                            sweepAngle = segment.sweepAngle,
+                            startAngle = segment.startAngle + minOf(1f, segment.sweepAngle * .08f),
+                            sweepAngle = segment.sweepAngle - minOf(2f, segment.sweepAngle * .16f),
                             useCenter = false,
                             topLeft = geometry.topLeft,
                             size = geometry.size,

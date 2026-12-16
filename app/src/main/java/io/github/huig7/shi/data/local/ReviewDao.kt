@@ -52,3 +52,9 @@ internal val MIGRATION_13_14 = object : Migration(13, 14) {
         db.execSQL("CREATE INDEX index_year_wish_categoryId ON year_wish(categoryId)")
     }
 }
+
+internal val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE category ADD COLUMN iconKey TEXT NOT NULL DEFAULT ''")
+    }
+}

@@ -1,4 +1,4 @@
-"""Run only on a disposable Android emulator. Pass the emulator serial and seed or verify."""
+"""On a fresh, disposable emulator run seed with 0.6.0 and verify after upgrading to 0.7.0."""
 import re
 import subprocess
 import sys
@@ -31,34 +31,40 @@ def find(label, click=True):
                     adb("shell", "input", "tap", str((x+right)//2), str((y+bottom)//2))
                     time.sleep(0.6)
                 return
-    raise AssertionError((label, [n.get("text") or n.get("content-desc") for n in nodes]))
+    raise AssertionError(f"Missing element: {label}")
 
 
 adb("shell", "am", "force-stop", "io.github.huig7.shi")
 adb("shell", "am", "start", "-W", "-n", "io.github.huig7.shi/.MainActivity")
 if stage == "seed":
     find("开始记录")
-    find("记下刚刚的 30 分钟")
-    find("保存")
-else:
-    find("30 分钟", False)
-    find("新建记录")
-    find("未选择", False)
-    find("现在")
+    time.sleep(5)  # Allow daily arrival to finish.
+    find("记录第一段时间")
     find("工作")
-    find("取消")
+    find("沟通")
+    find("保存")
+    find("已保存", False)
+else:
+    time.sleep(5)
+    find("记录这段时间")
+    find("未选择", False)
+    find("工作")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("放弃修改")
-    find("時計")
+    find("统计")
     find("周")
     find("分类用时", False)
-    find("時記")
-    find("搜索备注")
-    find("近7天")
+    find("计划")
+    find("新建分类", False)
+    find("记录")
+    find("搜索记录")
     find("找到 1 条记录", False)
+    find("周")
     find("日期 ↓")
     find("时长 ↓", False)
+    find("全部时间")
     find("沟通")
     find("编辑记录", False)
-    find("取消")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
     find("找到 1 条记录", False)
 print("OK", stage)

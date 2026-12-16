@@ -31,4 +31,5 @@ data class CategoryEntity(
      */
     val isSystem: Boolean = false,
     @androidx.room.ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "''") val iconKey: String = "",
 )

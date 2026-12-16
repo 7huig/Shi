@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.map
 internal class CategoryRepository(private val database: AppDatabase) {
     private val eventDao = database.eventDao()
     private val categoryDao = database.categoryDao()
-    suspend fun createCategory(name: String, parentId: Long?, colorHex: Long): Long {
+    suspend fun createCategory(name: String, parentId: Long?, colorHex: Long, iconKey: String): Long {
         val order = categoryDao.maxSortOrder(parentId) + 1
         return categoryDao.insert(
             CategoryEntity(
@@ -20,6 +20,7 @@ internal class CategoryRepository(private val database: AppDatabase) {
                 parentId = parentId,
                 sortOrder = order,
                 colorHex = colorHex,
+                iconKey = iconKey,
             ),
         )
     }
@@ -35,6 +36,7 @@ internal class CategoryRepository(private val database: AppDatabase) {
         name: String,
         colorHex: Long,
         parentId: Long?,
+        iconKey: String,
     ): ReparentCheck = database.withTransaction {
         val tree = buildCategoryTree(categoryDao.getAll().map { it.toDomain() })
         val node = tree.find(id) ?: return@withTransaction ReparentCheck.NotFound
@@ -46,11 +48,12 @@ internal class CategoryRepository(private val database: AppDatabase) {
         }
         val existing = categoryDao.getById(id) ?: return@withTransaction ReparentCheck.NotFound
         val updated = if (parentId == existing.parentId) {
-            existing.copy(name = name.trim(), colorHex = colorHex)
+            existing.copy(name = name.trim(), colorHex = colorHex, iconKey = iconKey)
         } else {
             existing.copy(
                 name = name.trim(),
                 colorHex = colorHex,
+                iconKey = iconKey,
                 parentId = parentId,
                 sortOrder = categoryDao.maxSortOrder(parentId) + 1,
             )

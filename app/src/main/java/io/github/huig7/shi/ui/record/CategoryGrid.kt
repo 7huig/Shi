@@ -1,6 +1,5 @@
 package io.github.huig7.shi.ui.record
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,18 +37,12 @@ import io.github.huig7.shi.domain.model.CategoryCascade
 import io.github.huig7.shi.domain.model.CategoryNode
 import io.github.huig7.shi.domain.model.CategoryTree
 import io.github.huig7.shi.domain.model.cascadeFor
-import io.github.huig7.shi.ui.home.CategoryDot
 
 private val LevelColumnShape = RoundedCornerShape(12.dp)
-private val OptionShape = RoundedCornerShape(9.dp)
+private val OptionShape = RoundedCornerShape(24.dp)
 private val LevelTitles = listOf("一级", "二级", "三级")
 
-/**
- * 三级分类依次选择：三列并排（一级 / 二级 / 三级），点哪一级就把记录记到哪一级。
- *
- * 真实数据有 39 个分类、最深 3 层，一次性铺开会很长也很难看出层级；改成三栏后
- * 每栏只列当前分支的选项，固定 160dp 高度各自滚动，既能快速切换也不会撑高表单。
- */
+/** 三级并排，按可用高度伸缩，长列表只在各自的栏内滚动。 */
 @Composable
 fun CategoryCascadePicker(
     tree: CategoryTree,
@@ -60,15 +53,16 @@ fun CategoryCascadePicker(
     val cascade = tree.cascadeFor(selectedId)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CascadePath(cascade = cascade)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             cascade.levels.forEachIndexed { index, level ->
                 CascadeColumn(
                     title = LevelTitles.getOrElse(index) { "" },
                     level = level,
+                    tree = tree,
                     emptyLabel = emptyLabelFor(cascade, index),
                     emptyDescription = emptyDescriptionFor(cascade, index),
                     onSelect = onSelect,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxSize(),
                 )
             }
         }
@@ -105,15 +99,12 @@ private fun CascadePath(cascade: CategoryCascade) {
     }
 }
 
-/**
- * 一栏：栏头 + 固定 208dp 的选项列表：真实数据里常见 5 个根分类，整栏刚好容纳 5 行；
- * 更长的列表在栏内滚动，栏头右侧的数量提示还有多少项。
- * 栏本身不可点击：只有选项能点，避免误触后出现「点了但没选中」的困惑。
- */
+/** 栏头显示数量，切换父级时重置当前位置。 */
 @Composable
 private fun CascadeColumn(
     title: String,
     level: CascadeLevel,
+    tree: CategoryTree,
     emptyLabel: String,
     emptyDescription: String,
     onSelect: (Long) -> Unit,
@@ -123,7 +114,7 @@ private fun CascadeColumn(
         modifier = modifier
             .clip(LevelColumnShape)
             .background(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 shape = LevelColumnShape,
             )
             .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -141,7 +132,7 @@ private fun CascadeColumn(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))
-            // 数量让用户知道这一栏还有多少项藏在滚动区里（真实数据可能有 6 个子分类）。
+
             if (level.options.isNotEmpty()) {
                 Text(
                     text = "${level.options.size} 项",
@@ -150,7 +141,7 @@ private fun CascadeColumn(
                 )
             }
         }
-        Box(modifier = Modifier.fillMaxWidth().height(208.dp)) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             if (level.options.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -180,6 +171,7 @@ private fun CascadeColumn(
                     items(items = level.options, key = { it.category.id }) { option ->
                         CascadeOptionRow(
                             option = option,
+                            iconKey = tree.iconFor(option.category.id),
                             selected = option.category.id == level.selectedId,
                             onClick = { onSelect(option.category.id) },
                         )
@@ -194,23 +186,25 @@ private fun CascadeColumn(
 @Composable
 private fun CascadeOptionRow(
     option: CategoryNode,
+    iconKey: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val color = Color(option.category.colorHex)
+    val color = MaterialTheme.colorScheme.primaryContainer
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
         shape = OptionShape,
-        color = if (selected) color.copy(alpha = 0.16f) else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, color.copy(alpha = 0.55f)) else null,
+        color = if (selected) color else Color.Transparent,
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CategoryDot(colorHex = option.category.colorHex, size = 6.dp)
-            Spacer(Modifier.width(6.dp))
+            if (option.category.parentId == null && iconKey != "none") {
+                io.github.huig7.shi.ui.common.Symbol(iconKey, 18.dp)
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 text = option.category.name,
                 style = MaterialTheme.typography.labelLarge,

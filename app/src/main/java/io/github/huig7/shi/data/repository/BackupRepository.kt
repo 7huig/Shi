@@ -75,6 +75,7 @@ internal class BackupRepository(private val database: AppDatabase, private val r
                 parentId = parentNewId,
                 sortOrder = category.sortOrder,
                 colorHex = category.colorHex,
+                iconKey = category.iconKey,
                 isSystem = false,
                 archived = category.archived,
             )
@@ -108,6 +109,7 @@ internal class BackupRepository(private val database: AppDatabase, private val r
                         parentId = parentNewId,
                         sortOrder = category.sortOrder,
                         colorHex = category.colorHex,
+                        iconKey = category.iconKey,
                         isSystem = false,
                         archived = category.archived,
                     ),
@@ -120,6 +122,7 @@ internal class BackupRepository(private val database: AppDatabase, private val r
                         parentId = parentNewId,
                         sortOrder = category.sortOrder,
                         colorHex = category.colorHex,
+                        iconKey = category.iconKey,
                         isSystem = false,
                         archived = category.archived,
                     ),

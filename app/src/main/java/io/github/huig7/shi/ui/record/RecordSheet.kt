@@ -1,14 +1,23 @@
 package io.github.huig7.shi.ui.record
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -18,21 +27,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +53,6 @@ import java.time.LocalTime
 
 private enum class PickerTarget { StartDate, StartTime, EndDate, EndTime }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordSheet(
     state: RecordUiState,
@@ -64,18 +67,35 @@ fun RecordSheet(
     onBeginEstimate: (Int) -> Unit,
     onSeparateRecord: () -> Unit,
     onSave: () -> Unit,
-    onNow: () -> Unit,
+    onRange: (Long, Long) -> Unit,
     onDelete: () -> Unit,
     onConfirmOverwrite: () -> Unit,
     onCancelOverwrite: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var picker by remember { mutableStateOf<PickerTarget?>(null) }
     var showDiscardConfirmation by rememberSaveable { mutableStateOf(false) }
     var showDeleteConfirmation by rememberSaveable { mutableStateOf(false) }
     val requestDismiss = {
-        if (state.isDirty) showDiscardConfirmation = true else onDismiss()
+        if (!state.isSaving) {
+            if (state.isDirty) showDiscardConfirmation = true else onDismiss()
+        }
     }
+    BackHandler { requestDismiss() }
+    // 在数据就绪前保持来源页画面，避免默认草稿和加载页依次闪过。
+    if (!state.presentable) {
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(350)
+            slow = true
+        }
+        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
+            Box(contentAlignment = Alignment.Center) {
+                if (slow) CircularProgressIndicator()
+            }
+        }
+        return
+    }
+    val controls = remember { EditorControls() }
     val startAt = DateTimeFormat.toEpochMillis(state.startDate, state.startTime)
     val endAt = DateTimeFormat.toEpochMillis(state.endDate, state.endTime)
     val invalidRange = endAt <= startAt && (!state.isEditing || state.timeDirty)
@@ -86,52 +106,15 @@ fun RecordSheet(
     }
     val title = if (state.isEditing) "编辑记录" else "记录这段时间"
 
-    ModalBottomSheet(
-        onDismissRequest = requestDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
-    ) {
-        // 必须在 BottomSheet 的 Dialog composition 内接管返回，Activity 外的 Handler 拦不到它。
-        BackHandler(
-            enabled = !showDiscardConfirmation &&
-                !showDeleteConfirmation &&
-                state.pendingOverwrite.isEmpty() &&
-                picker == null,
-        ) {
-            requestDismiss()
-        }
-        if (state.isLoading) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 40.dp),
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "正在加载…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            // 内容区滚动，底部操作条固定：小屏 / 键盘弹出时「保存」始终在手边。
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.93f)
-                    .imePadding(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 24.dp, end = 24.dp, top = 2.dp),
-                ) {
+    Surface(Modifier.fillMaxSize().recordSwipe(controls, requestDismiss), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // 常规竖屏只滚动分类列。横屏、键盘和放大字体时保留完整操作路径。
+                val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val fallback = maxHeight < 446.dp + 156.dp * (scale - 1f)
+                val compact = maxHeight < 600.dp
+                val body = if (fallback) Modifier.verticalScroll(rememberScrollState()) else Modifier
+                Column(body.padding(horizontal = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = title,
@@ -157,35 +140,15 @@ fun RecordSheet(
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
-                    CategoryCascadePicker(
-                        tree = state.tree,
-                        selectedId = state.selectedCategoryId,
-                        onSelect = onCategorySelected,
-                    )
-
-                    Spacer(Modifier.height(16.dp))
-                    TimeField(
-                        label = "开始",
-                        date = state.startDate,
-                        time = state.startTime,
-                        onDateClick = { picker = PickerTarget.StartDate },
-                        onTimeClick = { picker = PickerTarget.StartTime },
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    TimeField(
-                        label = "结束",
-                        date = state.endDate,
-                        time = state.endTime,
-                        supportingText = durationLabel,
-                        onNow = onNow,
-                        onDateClick = { picker = PickerTarget.EndDate },
-                        onTimeClick = { picker = PickerTarget.EndTime },
-                    )
+                    Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
+                    RecordTimes(state, startAt, endAt, durationLabel,
+                        { picker = PickerTarget.StartDate }, { picker = PickerTarget.EndDate },
+                        { picker = PickerTarget.StartTime }, { picker = PickerTarget.EndTime },
+                        onRange, controls, compact)
                     state.estimate?.let { estimate ->
                         val text = when {
                             estimate.categoryId != state.selectedCategoryId -> "分类已变更，原预估会保留"
-                            invalidRange -> "预估 ${estimate.minutes} 分钟 · 完成后点「现在」"
+                            invalidRange -> "预估 ${estimate.minutes} 分钟 · 结束时将滑条拉到最右侧"
                             else -> estimate.comparison(endAt - startAt)
                         }
                         Text(text, style = MaterialTheme.typography.titleSmall,
@@ -211,51 +174,54 @@ fun RecordSheet(
                         )
                     }
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
+                    CategoryCascadePicker(state.tree, state.selectedCategoryId, onCategorySelected,
+                        if (fallback) Modifier.height(230.dp) else Modifier.weight(1f))
+                    Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
                     OutlinedTextField(
                         value = state.note,
                         onValueChange = onNoteChange,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onGloballyPositioned { controls.note = it.boundsInRoot() },
                         placeholder = {
                             Text("添加备注", style = MaterialTheme.typography.bodyMedium)
                         },
-                        minLines = 2,
-                        maxLines = 3,
+                        minLines = 1,
+                        maxLines = if (compact && !fallback) 1 else 3,
                         shape = RoundedCornerShape(14.dp),
                         textStyle = MaterialTheme.typography.bodyMedium,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-                Column(modifier = Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        when {
-                            state.estimate != null && !state.isDirty ->
-                                TextButton(onClick = onSeparateRecord, enabled = !state.isSaving) { Text("新建记录") }
-                            canEstimate && !state.isEditing && !state.isGapFill -> EstimateButton(state, onBeginEstimate)
-                            else -> TextButton(onClick = requestDismiss) { Text("取消") }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Button(
-                            onClick = onSave,
-                            enabled = state.isReady && !state.isSaving && state.selectedCategoryId != null && !invalidRange,
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.height(48.dp).widthIn(min = 112.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                        ) {
-                            if (state.isSaving) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            } else {
-                                Text("保存", style = MaterialTheme.typography.titleMedium)
-                            }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        state.estimate != null && !state.isDirty ->
+                            TextButton(onClick = onSeparateRecord, enabled = !state.isSaving) { Text("新建记录") }
+                        canEstimate && !state.isEditing && !state.isGapFill -> EstimateButton(state, onBeginEstimate)
+                        else -> TextButton(onClick = requestDismiss) { Text("取消") }
+                    }
+                    Spacer(Modifier.widthIn(min = 12.dp))
+                    Button(
+                        onClick = onSave,
+                        enabled = state.isReady && !state.isSaving && state.selectedCategoryId != null && !invalidRange,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        if (state.isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        } else {
+                            Text("保存", style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }

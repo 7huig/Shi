@@ -1,6 +1,17 @@
 package io.github.huig7.shi
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.ui.semantics.*
+import io.github.huig7.shi.ui.common.Symbol
+import io.github.huig7.shi.util.DateTimeFormat
+import java.time.LocalDate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,22 +39,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 internal const val PAGE_TIMELINE = 0
 internal const val PAGE_STATS = 1
 
-/** 紧凑顶栏：两个页签同为 23sp serif 样式，选中的用墨色并带 2dp 指示条。 */
+internal const val PAGE_PLAN = 2
 @Composable
 internal fun AppHeader(
     page: Int,
-    onSelectPage: (Int) -> Unit,
+    date: LocalDate,
+    today: LocalDate,
+    pickDate: () -> Unit,
+    onToday: () -> Unit,
     onSearch: () -> Unit,
-    onOpenCategories: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenAnnual: () -> Unit,
     onArrival: () -> Unit,
@@ -57,22 +68,29 @@ internal fun AppHeader(
             .padding(start = 22.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PageTab(
-            label = "時記",
-            active = page == PAGE_TIMELINE,
-            onClick = { onSelectPage(PAGE_TIMELINE) },
-        )
-        Spacer(Modifier.width(14.dp))
-        PageTab(
-            label = "時計",
-            active = page == PAGE_STATS,
-            onClick = { onSelectPage(PAGE_STATS) },
-        )
-        Spacer(Modifier.weight(1f))
+        when (page) {
+            PAGE_TIMELINE -> {
+                ShiMark()
+                Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = "选择日期", onClick = pickDate)
+                    .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(DateTimeFormat.sectionSubtitle(date, today), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    val year = if (date.year != today.year) "${date.year}年" else ""
+                    Text(year + DateTimeFormat.monthDay(date), style = MaterialTheme.typography.bodySmall,
+                        color = muted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    Symbol("down", 20.dp)
+                }
+            }
+            PAGE_STATS -> {
+                Text("用时统计", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = onToday) { Text("今天") }
+            }
+            else -> Text("分类计划", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        }
         IconButton(onClick = onSearch) {
             Icon(
                 imageVector = Icons.Rounded.Search,
-                contentDescription = "搜索备注",
+                contentDescription = "搜索记录",
                 tint = muted,
             )
         }
@@ -88,13 +106,6 @@ internal fun AppHeader(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
             ) {
-                DropdownMenuItem(
-                    text = { Text("分类管理") },
-                    onClick = {
-                        menuExpanded = false
-                        onOpenCategories()
-                    },
-                )
                 DropdownMenuItem(
                     text = { Text("年度报告") },
                     onClick = {
@@ -122,40 +133,28 @@ internal fun AppHeader(
 }
 
 @Composable
-private fun PageTab(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    val tabStyle = MaterialTheme.typography.headlineMedium.copy(
-        fontSize = 23.sp,
-        lineHeight = 28.sp,
-    )
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .selectable(selected = active, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            style = tabStyle,
-            color = if (active) {
-                MaterialTheme.colorScheme.onBackground
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-        Box(
-            modifier = Modifier
-                .padding(top = 3.dp)
-                .width(18.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(
-                    if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent,
-                ),
-        )
+internal fun BottomTabs(page: Int, select: (Int) -> Unit, create: () -> Unit, onButtonBounds: (Rect) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            listOf("记录" to "log", "统计" to "stats", "计划" to "plan").forEachIndexed { i, (title, key) ->
+                val active = i == page
+                val fill by androidx.compose.animation.animateColorAsState(
+                    if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, label = "切换页面")
+                Column(Modifier.weight(1f).selectable(active, role = Role.Tab) { select(i) },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.width(58.dp).height(32.dp).background(fill, RoundedCornerShape(24.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Symbol(key, 24.dp, if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 3.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            FilledIconButton(onClick = create, shape = CircleShape,
+                modifier = Modifier.size(56.dp).onGloballyPositioned { onButtonBounds(it.boundsInRoot()) }.semantics { contentDescription = "记录这段时间" }) {
+                Symbol("add", 30.dp)
+            }
+        }
     }
 }

@@ -292,12 +292,15 @@ class RecordViewModel(
         }
     }
 
-    fun endNow() = setEnd(System.currentTimeMillis())
-
-    private fun setEnd(millis: Long) {
-        val time = DateTimeFormat.toLocalDateTime(millis)
-        onEndDateSelected(time.toLocalDate())
-        onEndTimeSelected(time.toLocalTime())
+    fun changeRange(start: Long, end: Long) {
+        if (end - start < 60_000) return
+        val a = DateTimeFormat.toLocalDateTime(start)
+        val b = DateTimeFormat.toLocalDateTime(end)
+        _uiState.update {
+            it.copy(startDate = a.toLocalDate(), startTime = a.toLocalTime(),
+                endDate = b.toLocalDate(), endTime = b.toLocalTime(),
+                isDirty = true, timeDirty = true, timeError = false, errorMessage = null)
+        }
     }
 
     fun save() {

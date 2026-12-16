@@ -9,13 +9,13 @@ import org.junit.Test
 class StatsLabelTest : StatisticsTestFixtures() {
 
     @Test
-    fun dayLabelPrefixesTodayAndAddsYearWhenNeeded() {
+    fun dayLabelUsesRelativeNamesAndAddsYearWhenNeeded() {
         assertEquals(
-            "今天 · 11月1日 周日",
+            "今天 · 11月1日",
             statsLabel(StatsWindows.of(StatsMode.DAY, today, zone), nowMillis, zone),
         )
         assertEquals(
-            "10月31日 周六",
+            "昨天 · 10月31日",
             statsLabel(StatsWindows.of(StatsMode.DAY, LocalDate.of(2026, 10, 31), zone), nowMillis, zone),
         )
         assertEquals(

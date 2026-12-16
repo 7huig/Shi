@@ -54,8 +54,13 @@ object DateTimeFormat {
             else -> monthDay(date)
         }
 
-    /** 主界面日期副标题：只显示「周X」小字，今天/昨天也不再重复日期。 */
-    fun sectionSubtitle(date: LocalDate): String = weekdayLabel(date)
+    /** 两字标题，日期在右侧独立排版。 */
+    fun sectionSubtitle(date: LocalDate, today: LocalDate = LocalDate.now(zone())): String =
+        when (date) {
+            today -> "今天"
+            today.minusDays(1) -> "昨天"
+            else -> weekdayLabel(date)
+        }
 
     /** 固定输出「周日」「周一」…，不依赖不同 JDK 的 CLDR 短星期文本。 */
     private fun weekdayLabel(date: LocalDate): String =

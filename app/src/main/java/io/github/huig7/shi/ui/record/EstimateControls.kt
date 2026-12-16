@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import io.github.huig7.shi.util.DateTimeFormat
 
 @Composable
@@ -23,7 +24,7 @@ internal fun BoxScope.PendingChip(estimate: ActivityEstimate, name: String?, ope
         shadowElevation = 3.dp,
         color = MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-            .padding(start = 16.dp, end = 98.dp, bottom = 29.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 92.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = open, enabled = name != null, modifier = Modifier.weight(1f, fill = false)) {
@@ -49,27 +50,29 @@ internal fun BoxScope.PendingChip(estimate: ActivityEstimate, name: String?, ope
 internal fun EstimateButton(state: RecordUiState, onBegin: (Int) -> Unit) {
     var show by rememberSaveable { mutableStateOf(false) }
     val id = state.selectedCategoryId
-    TextButton(onClick = { show = true }, enabled = id != null && !state.isSaving) { Text("预估用时") }
+    FilledTonalButton(onClick = { show = true }, modifier = Modifier.height(52.dp), enabled = id != null && !state.isSaving) { Text("预估用时") }
     if (show && id != null) {
         var value by rememberSaveable { mutableStateOf("30") }
         val minutes = value.toIntOrNull()?.takeIf { it in 1..1440 }
         AlertDialog(
             onDismissRequest = { show = false },
-            title = { Text("预计用时") },
+            title = { Text("预估用时", Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(state.tree.pathOf(id), style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("15", "30", "60").forEach { n ->
-                            FilterChip(value == n, { value = n }, label = { Text("$n 分") })
+                    OutlinedTextField(value, { if (it.length <= 4 && it.all(Char::isDigit)) value = it },
+                        modifier = Modifier.width(164.dp), singleLine = true, isError = minutes == null,
+                        textStyle = MaterialTheme.typography.headlineLarge.copy(textAlign = TextAlign.Center),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Text("分钟", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                        listOf("15", "30", "45", "60").forEach { n ->
+                            FilterChip(value == n, { value = n }, label = { Text(n) })
                         }
                     }
-                    OutlinedTextField(value, { if (it.length <= 4 && it.all(Char::isDigit)) value = it },
-                        label = { Text("分钟") }, singleLine = true, isError = minutes == null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Text(if (minutes == null) "请输入 1 到 1440 分钟" else
                         "保留分类和备注。结束时点时间轴上的预估，确认实际用时后保存。",
-                        style = MaterialTheme.typography.bodyMedium)
+                        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 }
             },
             confirmButton = {

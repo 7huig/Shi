@@ -3,10 +3,8 @@ package io.github.huig7.shi.ui.search
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,7 +31,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,45 +45,45 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.huig7.shi.data.repository.SearchPage
+import io.github.huig7.shi.domain.StatsWindows
+import io.github.huig7.shi.ui.stats.ModeSelector
+import io.github.huig7.shi.ui.stats.RangeNav
+import io.github.huig7.shi.ui.stats.statsLabel
 import io.github.huig7.shi.domain.model.CategoryTree
 import io.github.huig7.shi.ui.common.DateRangePickerSheet
 import io.github.huig7.shi.ui.home.CategoryDot
 import io.github.huig7.shi.util.DateTimeFormat
 import java.time.LocalDate
 
-/**
- * 备注搜索页：整屏列表（不用 Scaffold），顶部是返回箭头 + 自动聚焦的搜索框，
- * 下面是分类筛选与结果列表；命中记录按「备注 / 分类路径 / 日期 + 时间段」展示，点击回调事件 id。
- * 支持只按分类筛选（不输关键词），所选分类包含其整棵子树。
- */
+/** 无条件时按日期倒序列出所有记录，分类条件包含子树。 */
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
     onOpenEvent: (Long) -> Unit,
     viewModel: SearchViewModel,
 ) {
-    val query by viewModel.query.collectAsStateWithLifecycle()
-    val page by viewModel.page.collectAsStateWithLifecycle()
-    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val controls by viewModel.state.collectAsStateWithLifecycle()
+    val filter = controls.filter
+    val query = filter.query
+    val window = controls.window
+    val page by viewModel.page.collectAsStateWithLifecycle(initialValue = SearchPage(loading = true))
     val results = page.events
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(filter.copy(limit = 0)) { listState.scrollToItem(0) }
     var datePicker by rememberSaveable { mutableStateOf(false) }
     val today = LocalDate.now()
-    val hasRange = filter.from != Long.MIN_VALUE
-    val first = if (hasRange) DateTimeFormat.toLocalDateTime(filter.from).toLocalDate() else today.minusDays(6)
-    val last = if (hasRange) DateTimeFormat.toLocalDateTime(filter.until - 1).toLocalDate() else today
+    val zone = DateTimeFormat.zone()
+    val first = window?.let { StatsWindows.dateOf(it.startAt, zone) } ?: today.minusDays(6)
+    val last = window?.let { StatsWindows.dateOf(it.endAt - 1, zone) } ?: today
     val tree by viewModel.categoryTree.collectAsStateWithLifecycle()
-    val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
-    val focusRequester = remember { FocusRequester() }
+    val selectedCategoryId = filter.category
     val focusManager = LocalFocusManager.current
     var showCategoryFilter by rememberSaveable { mutableStateOf(false) }
 
@@ -101,10 +97,6 @@ fun SearchScreen(
 
     BackHandler(onBack = onBack)
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -117,47 +109,48 @@ fun SearchScreen(
             query = query,
             onQueryChange = viewModel::onQueryChange,
             onBack = onBack,
-            focusRequester = focusRequester,
+            onToday = window?.let { { viewModel.selectMode(it.mode) } },
         )
-        SearchFilterBar(
-            selectedPath = selectedCategoryId?.let { tree.pathOf(it).ifBlank { null } },
-            onOpen = {
-                // 收起键盘，把弹窗空间留给分类树。
-                focusManager.clearFocus()
-                showCategoryFilter = true
-            },
-            onClear = { viewModel.onCategorySelected(null) },
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SearchFilterBar(
+                    selectedPath = selectedCategoryId?.let { tree.pathOf(it).ifBlank { null } },
+                    onOpen = {
+                        focusManager.clearFocus()
+                        showCategoryFilter = true
+                    },
+                    onClear = { viewModel.onCategorySelected(null) },
+                )
+            }
             TextButton(onClick = viewModel::sort) { Text(if (filter.longest) "时长 ↓" else "日期 ↓") }
-            TextButton(onClick = { viewModel.dates(today.minusDays(6), today) }) { Text("近7天") }
-            TextButton(onClick = { viewModel.dates(today.withDayOfMonth(1), today) }) { Text("本月") }
-            TextButton(onClick = { focusManager.clearFocus(); datePicker = true }) {
-                Text("自定义")
+            TextButton(onClick = { viewModel.selectMode(null) }, enabled = window != null) {
+                Text("全部时间")
             }
         }
-        if (hasRange) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("$first 至 $last", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = { viewModel.dates(null, null) }) { Text("清除日期") }
+        val openCalendar = { focusManager.clearFocus(); datePicker = true }
+        ModeSelector(window?.mode, { focusManager.clearFocus(); viewModel.selectMode(it) }, openCalendar)
+        if (window != null) {
+            val now = System.currentTimeMillis()
+            RangeNav(
+                label = statsLabel(window, now, zone),
+                mode = window.mode,
+                canGoNext = StatsWindows.shift(window, 1, zone).startAt <= now,
+                onPrevious = { viewModel.shift(-1) },
+                onNext = { viewModel.shift(1) },
+                onEditCustomRange = openCalendar,
+            )
         }
         if (datePicker) DateRangePickerSheet(first, last, { datePicker = false }) { a, b ->
             datePicker = false
             viewModel.dates(a, b)
         }
-        if (page.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         when {
-            filter.empty -> SearchHint()
             page.loading && results.isEmpty() -> Unit
             results.isEmpty() -> NoSearchResult(
                 query = query,
                 hasCategoryFilter = selectedCategoryId != null,
+                hasTimeFilter = window != null,
             )
             else -> SearchResultList(
                 results = results,
@@ -192,8 +185,7 @@ private fun SearchFilterBar(
 ) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, bottom = 6.dp),
+            .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FilterChip(
@@ -209,16 +201,8 @@ private fun SearchFilterBar(
             },
         )
         if (selectedPath != null) {
-            TextButton(
-                onClick = onClear,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            ) {
-                Text(
-                    text = "清除",
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                )
+            IconButton(onClick = onClear) {
+                Icon(Icons.Rounded.Close, "清除分类筛选", modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -311,13 +295,13 @@ private fun SearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onBack: () -> Unit,
-    focusRequester: FocusRequester,
+    onToday: (() -> Unit)?,
 ) {
     val focusManager = LocalFocusManager.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 8.dp, end = if (onToday == null) 16.dp else 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
@@ -331,8 +315,7 @@ private fun SearchBar(
             value = query,
             onValueChange = onQueryChange,
             modifier = Modifier
-                .weight(1f)
-                .focusRequester(focusRequester),
+                .weight(1f),
             placeholder = {
                 Text(
                     text = "搜索备注",
@@ -374,5 +357,6 @@ private fun SearchBar(
                 unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         )
+        if (onToday != null) TextButton(onClick = onToday) { Text("今天") }
     }
 }

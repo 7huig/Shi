@@ -28,9 +28,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -45,7 +51,6 @@ import io.github.huig7.shi.ui.data.DataBackupScreen
 import io.github.huig7.shi.ui.data.DataTransferViewModel
 import io.github.huig7.shi.ui.home.HomeUiEvent
 import io.github.huig7.shi.ui.home.HomeViewModel
-import io.github.huig7.shi.ui.home.TimelineFabOverlay
 import io.github.huig7.shi.ui.home.TimelinePage
 import io.github.huig7.shi.ui.plan.CategoryPlanEditorDialog
 import io.github.huig7.shi.ui.plan.CategoryPlanViewModel
@@ -74,7 +79,6 @@ class MainActivity : ComponentActivity() {
 }
 
 private const val OVERLAY_SEARCH = "search"
-private const val OVERLAY_CATEGORIES = "categories"
 private const val OVERLAY_ANNUAL = "annual"
 private const val OVERLAY_DATA = "data"
 
@@ -82,8 +86,8 @@ private const val PREFS_UI = "shi_ui"
 private const val KEY_ONBOARDED = "onboarded_v1"
 
 /**
- * 应用外壳：紧凑顶栏 + 左右滑动的主界面/统计页。
- * 时间轴页的「+」点击新建；搜索、分类、数据备份是整屏浮层。
+ * 应用外壳：紧凑顶栏 + 记录、统计、计划三页。
+ * 底栏的「+」点击新建，搜索和数据备份独占窗口。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -109,7 +113,20 @@ private fun TimeLogApp(repository: TimeLogRepository) {
 
     val editorTarget by homeViewModel.editor.collectAsStateWithLifecycle()
     val recordState by recordViewModel.uiState.collectAsStateWithLifecycle()
-    val pagerState = rememberPagerState(pageCount = { 2 })
+    val pagerState = rememberPagerState(pageCount = { 3 })
+    var todayRequest by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val today by remember(repository) {
+        repository.clock.map { DateTimeFormat.toLocalDateTime(it).toLocalDate() }
+    }.collectAsStateWithLifecycle(initialValue = LocalDate.now())
+    var date by rememberSaveable { mutableStateOf(today) }
+    var buttonBounds by remember { mutableStateOf(Rect.Zero) }
+    val tabs = rememberSaveableStateHolder()
+    var showDate by rememberSaveable { mutableStateOf(false) }
+    val planState by planViewModel.uiState.collectAsStateWithLifecycle()
+    if (showDate) io.github.huig7.shi.ui.common.DatePickerSheet(
+        initialDate = date, onDismiss = { showDate = false },
+        onConfirm = { showDate = false; homeViewModel.goTo(it) },
+    )
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,7 +167,7 @@ private fun TimeLogApp(repository: TimeLogRepository) {
 
     // 从统计页返回时先回时间轴，而不是直接退出应用。
     BackHandler(
-        enabled = overlay == null && currentPage != PAGE_TIMELINE,
+        enabled = editorTarget == null && overlay == null && currentPage != PAGE_TIMELINE,
     ) {
         scope.launch { pagerState.animateScrollToPage(PAGE_TIMELINE) }
     }
@@ -195,196 +212,192 @@ private fun TimeLogApp(repository: TimeLogRepository) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            AppHeader(
-                page = currentPage,
-                onSelectPage = { target ->
-                    scope.launch { pagerState.animateScrollToPage(target) }
-                },
-                onSearch = { overlay = OVERLAY_SEARCH },
-                onOpenCategories = { overlay = OVERLAY_CATEGORIES },
-                onArrival = { arrivalOptions = true },
-                onOpenAnnual = { overlay = OVERLAY_ANNUAL },
-                onOpenBackup = { overlay = OVERLAY_DATA },
-            )
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .weight(1f)
-                    .navigationBarsPadding(),
-            ) { page ->
-                when (page) {
-                    PAGE_TIMELINE -> TimelinePage(
-                        state = homeViewModel.uiState.collectAsStateWithLifecycle().value,
-                        visible = currentPage == PAGE_TIMELINE && overlay == null && editorTarget == null && !showOnboarding,
-                        onOlder = homeViewModel::older,
-                        onGoTo = homeViewModel::goTo,
-                        onArrived = homeViewModel::arrived,
-                        onEventClick = homeViewModel::openEditRecord,
-                        onEventLongClick = homeViewModel::requestDelete,
-                        onMoveBoundary = homeViewModel::moveBoundary,
-                        onFillGap = homeViewModel::openFillGap,
-                        onNewRecord = homeViewModel::openNewRecord,
-                        onPlanRecord = homeViewModel::openPlanRecord,
-                        snackbarHostState = snackbarHostState,
+    // 编辑器和来源页共用同一个绘制根。加载时保留来源画面，退出时立即重绘原页。
+    val covered = editorTarget != null && recordState.presentable
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxSize().then(
+            if (covered) Modifier.clearAndSetSemantics { }.drawWithContent { } else Modifier
+        )) {
+            // 二级页面独占窗口，离开前保留各页滚动位置。
+            if (overlay == null) tabs.SaveableStateProvider("tabs") {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    AppHeader(
+                        page = currentPage,
+                        date = date,
+                        today = today,
+                        pickDate = { showDate = true },
+                        onToday = {
+                            statisticsViewModel.goToday()
+                            todayRequest++
+                        },
+                        onSearch = { searchViewModel.clearFilters(); overlay = OVERLAY_SEARCH },
+                        onArrival = { arrivalOptions = true },
+                        onOpenAnnual = { overlay = OVERLAY_ANNUAL },
+                        onOpenBackup = { overlay = OVERLAY_DATA },
                     )
 
-                    else -> StatisticsScreen(
-                        state = statisticsViewModel.uiState.collectAsStateWithLifecycle().value,
-                        onModeSelected = statisticsViewModel::selectMode,
-                        onPrevious = statisticsViewModel::goPrevious,
-                        onNext = statisticsViewModel::goNext,
-                        onCustomRangeSelected = statisticsViewModel::setCustomRange,
-                        onCategoryDrilled = statisticsViewModel::drillInto,
-                        onDrillUp = statisticsViewModel::drillUp,
-                        onCrumbSelected = statisticsViewModel::focusAt,
-                        onToday = statisticsViewModel::goToday,
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = editorTarget == null,
+                        modifier = Modifier
+                            .weight(1f),
+                    ) { page ->
+                        when (page) {
+                            PAGE_TIMELINE -> TimelinePage(
+                                state = homeViewModel.uiState.collectAsStateWithLifecycle().value,
+                                visible = currentPage == PAGE_TIMELINE && editorTarget == null && !showOnboarding,
+                                onDateVisible = { date = it },
+                                onOlder = homeViewModel::older,
+                                onGoTo = homeViewModel::goTo,
+                                onArrived = homeViewModel::arrived,
+                                onEventClick = homeViewModel::openEditRecord,
+                                onEventLongClick = homeViewModel::requestDelete,
+                                onMoveBoundary = homeViewModel::moveBoundary,
+                                onFillGap = homeViewModel::openFillGap,
+                                onNewRecord = homeViewModel::openNewRecord,
+                                onPlanRecord = homeViewModel::openPlanRecord,
+                                snackbarHostState = snackbarHostState,
+                            )
+
+                            PAGE_PLAN -> {
+                                val categoryState by categoryViewModel.uiState.collectAsStateWithLifecycle()
+                                val plansByCategory = remember(planState.rows) {
+                                    planState.rows.mapNotNull { row -> row.plan?.let { row.categoryId to it } }.toMap()
+                                }
+                                CategoryManageScreen(
+                                    state = categoryState,
+                                    plans = plansByCategory,
+                                    onOpenPlan = { node -> planViewModel.startEdit(node.category.id) },
+                                    onAddRoot = { categoryViewModel.startCreate(null) },
+                                    onAddChild = categoryViewModel::startCreate,
+                                    onEdit = categoryViewModel::startEdit,
+                                    onDelete = categoryViewModel::requestDelete,
+                                    onArchive = categoryViewModel::archive,
+                                    onEditorNameChange = categoryViewModel::onEditorNameChange,
+                                    onEditorIconChange = categoryViewModel::onEditorIconChange,
+                                    onEditorColorChange = categoryViewModel::onEditorColorChange,
+                                    onEditorParentChange = categoryViewModel::onEditorParentChange,
+                                    onEditorDismiss = categoryViewModel::dismissEditor,
+                                    onEditorSave = categoryViewModel::saveEditor,
+                                    onDeleteDismiss = categoryViewModel::dismissDelete,
+                                    onDeleteConfirm = categoryViewModel::confirmDelete,
+                                    onDeleteMoveEvents = categoryViewModel::confirmDeleteMovingEvents,
+                                    onMove = categoryViewModel::moveCategory,
+                                    onToggleExpanded = categoryViewModel::toggleExpanded,
+                                    onExpandAll = { categoryViewModel.expandAll() },
+                                    onCollapseAll = { categoryViewModel.collapseAll() },
+                                    onMessageShown = categoryViewModel::consumeMessage,
+                                )
+                            }
+                            else -> StatisticsScreen(
+                                state = statisticsViewModel.uiState.collectAsStateWithLifecycle().value,
+                                todayRequest = todayRequest,
+                                onModeSelected = statisticsViewModel::selectMode,
+                                onPrevious = statisticsViewModel::goPrevious,
+                                onNext = statisticsViewModel::goNext,
+                                onCustomRangeSelected = statisticsViewModel::setCustomRange,
+                                onCategoryDrilled = statisticsViewModel::drillInto,
+                                onDrillUp = statisticsViewModel::drillUp,
+                                onCrumbSelected = statisticsViewModel::focusAt,
+                            )
+                        }
+                    }
+                    BottomTabs(currentPage, { scope.launch { pagerState.animateScrollToPage(it) } }, homeViewModel::openNewRecord) {
+                        buttonBounds = it
+                    }
+                }
+
+                if (currentPage == PAGE_TIMELINE) {
+                    pending?.let { estimate ->
+                        PendingChip(estimate, recordState.tree.find(estimate.categoryId)?.category?.name,
+                            homeViewModel::openNewRecord, { recordViewModel.cancelEstimate(estimate) })
+                    }
+                }
+            }
+
+            if (overlay == OVERLAY_SEARCH) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    SearchScreen(
+                        onBack = { overlay = null },
+                        onOpenEvent = { eventId ->
+                            homeViewModel.openEditRecord(eventId)
+                        },
+                        viewModel = searchViewModel,
                     )
                 }
             }
-        }
 
-        // 浮动「+」入口：叠在内容之上，不占用列表高度；只在時記页显示。
-        if (currentPage == PAGE_TIMELINE) {
-            pending?.let { estimate ->
-                PendingChip(estimate, recordState.tree.find(estimate.categoryId)?.category?.name,
-                    homeViewModel::openNewRecord, { recordViewModel.cancelEstimate(estimate) })
+            if (overlay == OVERLAY_ANNUAL) {
+                val annual: AnnualReportViewModel = viewModel(factory = AnnualReportViewModel.factory(repository))
+                BackHandler { overlay = null }
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    AnnualReportScreen(
+                        state = annual.uiState.collectAsStateWithLifecycle().value,
+                        onClose = { overlay = null },
+                        onOlderYear = annual::goOlderYear,
+                        onNewerYear = annual::goNewerYear,
+                        onWish = annual::wish,
+                        onPlan = planViewModel::startEdit,
+                        onDismissError = annual::dismissError,
+                    )
+                }
             }
-            TimelineFabOverlay(
-                onNewRecord = homeViewModel::openNewRecord,
-            )
-        }
 
-        if (overlay == OVERLAY_SEARCH) {
-            Surface(modifier = Modifier.fillMaxSize()) {
-                SearchScreen(
+            if (overlay == OVERLAY_ANNUAL || (overlay == null && currentPage == PAGE_PLAN)) {
+                planState.editor?.let {
+                    CategoryPlanEditorDialog(it, planViewModel, planViewModel::dismissEditor, planViewModel::save)
+                }
+            }
+
+            if (overlay == OVERLAY_DATA) {
+                DataBackupScreen(
+                    viewModel = transferViewModel,
                     onBack = { overlay = null },
-                    onOpenEvent = { eventId ->
-                        homeViewModel.openEditRecord(eventId)
-                    },
-                    viewModel = searchViewModel,
                 )
             }
-        }
-
-        if (overlay == OVERLAY_CATEGORIES) {
-            val categoryState by categoryViewModel.uiState.collectAsStateWithLifecycle()
-            val planState by planViewModel.uiState.collectAsStateWithLifecycle()
-            val plansByCategory = remember(planState.rows) {
-                planState.rows.mapNotNull { row -> row.plan?.let { row.categoryId to it } }.toMap()
-            }
-            BackHandler { overlay = null }
-            CategoryManageScreen(
-                state = categoryState,
-                plans = plansByCategory,
-                onBack = { overlay = null },
-                onOpenPlan = { node -> planViewModel.startEdit(node.category.id) },
-                onAddRoot = { categoryViewModel.startCreate(null) },
-                onAddChild = categoryViewModel::startCreate,
-                onEdit = categoryViewModel::startEdit,
-                onDelete = categoryViewModel::requestDelete,
-                onArchive = categoryViewModel::archive,
-                onEditorNameChange = categoryViewModel::onEditorNameChange,
-                onEditorColorChange = categoryViewModel::onEditorColorChange,
-                onEditorParentChange = categoryViewModel::onEditorParentChange,
-                onEditorDismiss = categoryViewModel::dismissEditor,
-                onEditorSave = categoryViewModel::saveEditor,
-                onDeleteDismiss = categoryViewModel::dismissDelete,
-                onDeleteConfirm = categoryViewModel::confirmDelete,
-                onDeleteMoveEvents = categoryViewModel::confirmDeleteMovingEvents,
-                onMove = categoryViewModel::moveCategory,
-                onToggleExpanded = categoryViewModel::toggleExpanded,
-                onExpandAll = { categoryViewModel.expandAll() },
-                onCollapseAll = { categoryViewModel.collapseAll() },
-                onMessageShown = categoryViewModel::consumeMessage,
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 92.dp)
+                    .navigationBarsPadding(),
             )
-            planState.editor?.let { editor ->
-                CategoryPlanEditorDialog(
-                    editor = editor,
-                    viewModel = planViewModel,
-                    onDismiss = planViewModel::dismissEditor,
-                    onSave = planViewModel::save,
-                )
-            }
+
         }
 
-        if (overlay == OVERLAY_ANNUAL) {
-            val annual: AnnualReportViewModel = viewModel(factory = AnnualReportViewModel.factory(repository))
-            BackHandler { overlay = null }
-            Surface(modifier = Modifier.fillMaxSize()) {
-                AnnualReportScreen(
-                    state = annual.uiState.collectAsStateWithLifecycle().value,
-                    onClose = { overlay = null },
-                    onOlderYear = annual::goOlderYear,
-                    onNewerYear = annual::goNewerYear,
-                    onWish = annual::wish,
-                    onPlan = planViewModel::startEdit,
-                    onDismissError = annual::dismissError,
-                )
-            }
-        }
-
-        if (overlay == OVERLAY_ANNUAL) {
-            val planState by planViewModel.uiState.collectAsStateWithLifecycle()
-            planState.editor?.let {
-                CategoryPlanEditorDialog(it, planViewModel, planViewModel::dismissEditor, planViewModel::save)
-            }
-        }
-
-        if (overlay == OVERLAY_DATA) {
-            DataBackupScreen(
-                viewModel = transferViewModel,
-                onBack = { overlay = null },
-            )
-        }
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 92.dp)
-                .navigationBarsPadding(),
-        )
-
-    }
-
-    if (editorTarget != null) {
-        RecordSheet(
-            state = recordState,
-            onDismiss = closeEditor,
-            onNoteChange = recordViewModel::onNoteChange,
-            onCategorySelected = recordViewModel::onCategorySelected,
-            onStartDateSelected = recordViewModel::onStartDateSelected,
-            onStartTimeSelected = recordViewModel::onStartTimeSelected,
-            onEndDateSelected = recordViewModel::onEndDateSelected,
-            onEndTimeSelected = recordViewModel::onEndTimeSelected,
-            canEstimate = pending == null,
-            onSeparateRecord = recordViewModel::separateRecord,
-            onBeginEstimate = { minutes ->
-                recordViewModel.beginEstimate(minutes)
-                closeEditor()
-            },
-            onSave = recordViewModel::save,
-            onNow = recordViewModel::endNow,
-            onDelete = {
-                recordState.eventId?.let { eventId ->
-                    homeViewModel.deleteEvent(eventId)
+        if (editorTarget != null) {
+            RecordSheet(
+                state = recordState,
+                onDismiss = closeEditor,
+                onNoteChange = recordViewModel::onNoteChange,
+                onCategorySelected = recordViewModel::onCategorySelected,
+                onStartDateSelected = recordViewModel::onStartDateSelected,
+                onStartTimeSelected = recordViewModel::onStartTimeSelected,
+                onEndDateSelected = recordViewModel::onEndDateSelected,
+                onEndTimeSelected = recordViewModel::onEndTimeSelected,
+                canEstimate = pending == null,
+                onSeparateRecord = recordViewModel::separateRecord,
+                onBeginEstimate = { minutes ->
+                    recordViewModel.beginEstimate(minutes)
                     closeEditor()
-                }
-            },
-            onConfirmOverwrite = recordViewModel::confirmOverwrite,
-            onCancelOverwrite = recordViewModel::dismissOverwrite,
-        )
+                },
+                onSave = recordViewModel::save,
+                onRange = recordViewModel::changeRange,
+                onDelete = {
+                    recordState.eventId?.let { eventId ->
+                        homeViewModel.deleteEvent(eventId)
+                        closeEditor()
+                    }
+                },
+                onConfirmOverwrite = recordViewModel::confirmOverwrite,
+                onCancelOverwrite = recordViewModel::dismissOverwrite,
+            )
+        }
     }
 
     if (!showOnboarding) {
-        DailyArrival(prefs, arrivalOptions, { arrivalOptions = false },
+        DailyArrival(prefs, buttonBounds, arrivalOptions, { arrivalOptions = false },
             currentPage == PAGE_TIMELINE && overlay == null && editorTarget == null && recordViewModel.resumedTarget == null)
     }
     if (showOnboarding) {

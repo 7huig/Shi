@@ -27,6 +27,7 @@ data class ExportedCategory(
      */
     val isSystem: Boolean = false,
     val archived: Boolean = false,
+    val iconKey: String = "",
 )
 
 data class ExportedEvent(

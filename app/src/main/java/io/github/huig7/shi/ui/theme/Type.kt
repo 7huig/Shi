@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.sp
 
 val TimeLogTypography = Typography(
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
         lineHeight = 38.sp,

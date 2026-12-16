@@ -2,6 +2,12 @@ package io.github.huig7.shi.ui.category
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,19 +17,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +54,6 @@ import kotlin.math.roundToInt
 fun CategoryManageScreen(
     state: CategoryManageUiState,
     plans: Map<Long, CategoryPlan>,
-    onBack: () -> Unit,
     onOpenPlan: (CategoryNode) -> Unit,
     onAddRoot: () -> Unit,
     onAddChild: (CategoryNode) -> Unit,
@@ -60,6 +61,7 @@ fun CategoryManageScreen(
     onDelete: (CategoryNode) -> Unit,
     onArchive: (CategoryNode) -> Unit,
     onEditorNameChange: (String) -> Unit,
+    onEditorIconChange: (String) -> Unit,
     onEditorColorChange: (Long) -> Unit,
     onEditorParentChange: (Long?) -> Unit,
     onEditorDismiss: () -> Unit,
@@ -78,7 +80,7 @@ fun CategoryManageScreen(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
 
-    // 展开状态决定可见行：默认全部收起时只显示根分类。
+    // 展开状态决定可见行：默认展开所有层级，名称与计划在同一行。
     val baseRows = remember(state.tree, state.expandedIds) {
         state.tree.visibleRows(state.expandedIds).map { (node, depth) -> CategoryRowData(node, depth) }
     }
@@ -187,51 +189,35 @@ fun CategoryManageScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                title = { Text("分类") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "返回",
-                        )
-                    }
-                },
-                actions = {
-                    // 全部展开 / 全部收起：全展开时提供收起入口，否则提供展开入口。
-                    TextButton(onClick = if (state.allExpanded) onCollapseAll else onExpandAll) {
-                        Text(
-                            text = if (state.allExpanded) "全部收起" else "全部展开",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                    IconButton(onClick = onAddRoot) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "新建分类",
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = if (state.allExpanded) onCollapseAll else onExpandAll) {
+                    Text(if (state.allExpanded) "全部收起" else "全部展开")
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onAddRoot) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Text("新建分类")
+                }
+            }
         },
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
                 .onGloballyPositioned { contentTopWindow = it.boundsInWindow().top }
                 .clipToBounds(),
         ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
                     .onGloballyPositioned { listWindowTop[0] = it.boundsInWindow().top },
                 state = listState,
-                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(
                     items = rows,
@@ -244,7 +230,8 @@ fun CategoryManageScreen(
                         depth = row.depth,
                         expanded = rowId in state.expandedIds,
                         dragging = dragging,
-                        hasPlan = plans[rowId]?.hasAnySetting == true,
+                        plan = plans[rowId],
+                        icon = state.tree.iconFor(rowId),
                         onOpenPlan = { onOpenPlan(row.node) },
                         modifier = if (dragging) {
                             // 占位行直接落到目标位置，避免它自己再播放位移动画导致视觉抖动。
@@ -289,6 +276,7 @@ fun CategoryManageScreen(
                     node = dragRow.node,
                     depth = dragRow.depth,
                     heightPx = overlayHeightPx,
+                    icon = state.tree.iconFor(dragRow.node.category.id),
                     modifier = Modifier.offset {
                         val top = pointerWindowY - dragGrabOffset - overlayHeightPx / 2f - contentTopWindow
                         if (top.isFinite()) IntOffset(0, top.roundToInt()) else IntOffset.Zero
@@ -303,6 +291,7 @@ fun CategoryManageScreen(
             editor = editor,
             tree = state.tree,
             onNameChange = onEditorNameChange,
+            onIconChange = onEditorIconChange,
             onColorChange = onEditorColorChange,
             onParentChange = onEditorParentChange,
             onDismiss = onEditorDismiss,

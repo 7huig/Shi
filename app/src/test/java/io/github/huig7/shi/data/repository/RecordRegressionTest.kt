@@ -28,6 +28,20 @@ class RecordRegressionTest {
 
     @After fun close() = db.close()
 
+    @Test fun iconInheritanceAndHidingSurviveBackup() = runBlocking {
+        val parent = repo.createCategory("分类", null, 10, "moon")
+        val child = repo.createCategory("子分类", parent, 20)
+        val hidden = repo.createCategory("隐藏", child, 30, "none")
+        val output = StringWriter()
+        repo.export(output)
+        val saved = BackupStream.read(output.toString().reader())
+        repo.restore(saved, ImportMode.REPLACE)
+        val tree = repo.categoryTree.first()
+        assertEquals("moon", tree.iconFor(child))
+        assertEquals("none", tree.iconFor(hidden))
+        assertEquals("moon", tree.find(parent)?.category?.iconKey)
+    }
+
     private suspend fun seed(): Event {
         val id = repo.createCategory("工作", null, 10)
         val result = repo.saveEventResolved(null, "备注", minute, 61 * minute, id, OverlapPlan())

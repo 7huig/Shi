@@ -7,4 +7,5 @@ data class Category(
     val sortOrder: Int,
     val colorHex: Long,
     val archived: Boolean = false,
+    val iconKey: String = "",
 )

@@ -1,7 +1,6 @@
 package io.github.huig7.shi.ui.home
 
 import io.github.huig7.shi.domain.model.SharedBoundary
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,20 +12,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
@@ -44,14 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.huig7.shi.ui.common.DatePickerSheet
 import io.github.huig7.shi.util.DateTimeFormat
@@ -59,13 +45,14 @@ import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 /**
- * 时间轴页：外壳（MainActivity）统一提供页签、搜索、分类菜单与右下角「+」按钮，
+ * 时间轴页：外壳（MainActivity）统一提供页签、搜索、更多菜单与右下角「+」按钮，
  * 这样时间轴与统计页可以放在同一个 HorizontalPager 里左右滑动切换。
  */
 @Composable
 fun TimelinePage(
     state: HomeUiState,
     visible: Boolean,
+    onDateVisible: (LocalDate) -> Unit,
     onOlder: () -> Unit,
     onGoTo: (LocalDate) -> Unit,
     onArrived: () -> Unit,
@@ -77,6 +64,9 @@ fun TimelinePage(
     onPlanRecord: (Long) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
+    LaunchedEffect(state.days.isEmpty()) {
+        if (state.days.isEmpty()) onDateVisible(LocalDate.now(DateTimeFormat.zone()))
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         if (visible) DailyLimitNotice(state.planPrompts)
         PlanPromptStrip(
@@ -89,6 +79,7 @@ fun TimelinePage(
                 state.days.isEmpty() && !state.canLoadMore && state.jump == null -> EmptyTimeline(onNewRecord = onNewRecord)
                 else -> TimelineList(
                     days = state.days,
+                    onDateVisible = onDateVisible,
                     canLoadMore = state.canLoadMore,
                     onOlder = onOlder,
                     jump = state.jump,
@@ -101,43 +92,6 @@ fun TimelinePage(
                     snackbarHostState = snackbarHostState,
                 )
             }
-        }
-    }
-}
-
-/**
- * 时间轴页右下角的悬浮加号：主题主色圆圈 + 对应前景色「+」，点击新建记录。
- */
-@Composable
-fun TimelineFabOverlay(
-    onNewRecord: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.BottomEnd,
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(end = 24.dp, bottom = 24.dp)
-                .navigationBarsPadding()
-                .size(62.dp)
-                .shadow(4.dp, CircleShape)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = "新建记录",
-                    onClick = onNewRecord,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "新建记录",
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(30.dp),
-            )
         }
     }
 }
@@ -172,6 +126,7 @@ private fun EmptyTimeline(onNewRecord: () -> Unit) {
 
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
+    onDateVisible: (LocalDate) -> Unit,
     canLoadMore: Boolean,
     onOlder: () -> Unit,
     onGoTo: (LocalDate) -> Unit,
@@ -192,36 +147,57 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
     val latest = days.lastOrNull()?.segments?.lastOrNull { !it.isUnrecorded }?.endAt ?: 0L
     var last by rememberSaveable { mutableStateOf<Long?>(null) }
     var following by rememberSaveable { mutableStateOf(true) }
+    var pickedDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val nearBottom by remember { derivedStateOf { !listState.canScrollForward } }
+    val dayIndices = remember(days, offset) {
+        var index = offset
+        days.map { day ->
+            val header = index
+            index += 1 + day.segments.size + if (day.isToday) 1 else 0
+            header to day.date
+        }
+    }
+    LaunchedEffect(dayIndices, listState) {
+        androidx.compose.runtime.snapshotFlow {
+            pickedDay?.takeIf { date -> days.any { it.date == date } } ?: if (nearBottom) days.lastOrNull()?.date
+            else dayIndices.lastOrNull { it.first <= listState.firstVisibleItemIndex }?.second
+        }.collect { if (it != null) onDateVisible(it) }
+    }
     LaunchedEffect(latest, jump) {
         if (jump != null) {
             val index = indexOfDay(days, jump.first)
-            if (index != null) listState.scrollToItem(index + offset)
-            else if (jump.first == LocalDate.now() && itemCount > 0) listState.scrollToItem(itemCount - 1)
-            else scope.launch { snackbarHostState.showSnackbar("这天没有记录") }
+            if (jump.first == LocalDate.now() && itemCount > 0) {
+                pickedDay = null
+                listState.scrollToItem(itemCount - 1)
+            } else if (index != null) {
+                listState.scrollToItem(index + offset)
+                // 两天的内容同时容得下时，仍以用户刚刚选择的那天为标题。
+                pickedDay = jump.first
+            } else scope.launch { snackbarHostState.showSnackbar("这天没有记录") }
             onArrived()
         } else if (itemCount > 0 && (last == null || (following && latest > (last ?: 0L)))) {
+            pickedDay = null
             listState.scrollToItem(itemCount - 1)
         }
         last = latest
     }
     LaunchedEffect(listState.isScrollInProgress, nearBottom) {
+        if (listState.isScrollInProgress) pickedDay = null
         if (listState.isScrollInProgress || nearBottom) following = nearBottom
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
-        // 底部留 96dp 给右下角的悬浮「+」，避免遮住最后一条记录。
-        contentPadding = PaddingValues(top = 10.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp),
     ) {
         if (canLoadMore) item(key = "previous") {
             TextButton(onClick = onOlder, modifier = Modifier.fillMaxWidth()) { Text("加载更早 30 天") }
         }
         days.forEachIndexed { dayIndex, day ->
-            stickyHeader(key = "day-${day.date}") {
+            item(key = "day-${day.date}") {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    DayHeader(day = day, onDateClick = { pickerDate = day.date })
+                    if (!day.isToday || dayIndex > 0) DayHeader(day = day, onDateClick = { pickerDate = day.date })
                 }
             }
             itemsIndexed(
@@ -257,9 +233,10 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
         }
     }
 
-    if (!nearBottom && days.isNotEmpty()) {
+    if ((!nearBottom || pickedDay != null) && days.isNotEmpty()) {
         OutlinedButton(onClick = {
             scope.launch {
+                pickedDay = null
                 val today = indexOfDay(days, LocalDate.now())
                 val lastToday = if (today == null) itemCount - 1 else
                     offset + today + 1 + (days.firstOrNull { it.isToday }?.segments?.size ?: 0)
@@ -293,83 +270,33 @@ private fun indexOfDay(days: List<HomeDay>, date: LocalDate): Int? {
 
 @Composable
 private fun DayHeader(day: HomeDay, onDateClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClickLabel = "切换日期", onClick = onDateClick)
-            .padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = day.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = day.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Normal,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        Spacer(Modifier.height(5.dp))
-        DayOverviewBar(day = day, modifier = Modifier.fillMaxWidth().height(4.dp))
-    }
-}
-
-/** 一天 24 小时的记录密度：有记录的弧段用分类色，没有记录的时间保持轨道色。 */
-@Composable
-private fun DayOverviewBar(day: HomeDay, modifier: Modifier) {
-    val zone = DateTimeFormat.zone()
-    val dayStart = day.date.atStartOfDay(zone).toInstant().toEpochMilli()
-    val dayEnd = day.date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-    val span = (dayEnd - dayStart).coerceAtLeast(1L)
-    val track = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-    Canvas(
-        modifier = modifier.clip(RoundedCornerShape(2.dp)),
-    ) {
-        drawRect(color = track, size = size)
-        day.segments.forEach { segment ->
-            if (segment.isUnrecorded) return@forEach
-            val start = segment.startAt.coerceIn(dayStart, dayEnd)
-            val end = segment.endAt.coerceIn(dayStart, dayEnd)
-            if (end <= start) return@forEach
-            val left = ((start - dayStart).toFloat() / span.toFloat()) * size.width
-            val width = ((end - start).toFloat() / span.toFloat()) * size.width
-            drawRect(
-                color = Color(segment.events.first().categoryColor),
-                topLeft = Offset(left, 0f),
-                size = Size(width.coerceAtLeast(1f), size.height),
-            )
-        }
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "切换日期", onClick = onDateClick)
+        .padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f))
+        Text(day.subtitle + "  " + DateTimeFormat.monthDay(day.date),
+            Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun NowMarker() {
-    val gutter = (48f * LocalDensity.current.fontScale).coerceIn(48f, 96f).dp
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(modifier = Modifier.width(gutter), contentAlignment = Alignment.CenterEnd) {
-            Text(
-                text = "现在",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.padding(end = 2.dp),
-            )
+    var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(60000L - now % 60000L)
         }
-        Spacer(Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
+    }
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(DateTimeFormat.time(now), Modifier.padding(end = 14.dp),
+            color = colors.primary, style = MaterialTheme.typography.labelLarge)
+        Box(Modifier.size(9.dp).background(colors.tertiary, CircleShape))
+        androidx.compose.material3.HorizontalDivider(Modifier.weight(1f), color = colors.primaryContainer)
+        Text("现在", Modifier.padding(start = 10.dp), color = colors.primary,
+            style = MaterialTheme.typography.labelMedium)
     }
 }

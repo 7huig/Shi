@@ -1,6 +1,7 @@
 package io.github.huig7.shi
 
 import android.content.SharedPreferences
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.media.MediaPlayer
 import androidx.activity.compose.BackHandler
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -30,7 +32,7 @@ private const val ENABLED = "arrival.enabled"
 private const val SOUND = "arrival.sound"
 
 @Composable
-internal fun DailyArrival(prefs: SharedPreferences, options: Boolean, dismiss: () -> Unit, available: Boolean) {
+internal fun DailyArrival(prefs: SharedPreferences, button: androidx.compose.ui.geometry.Rect, options: Boolean, dismiss: () -> Unit, available: Boolean) {
     var enabled by remember { mutableStateOf(prefs.getBoolean(ENABLED, true)) }
     var sound by remember { mutableStateOf(prefs.getBoolean(SOUND, false)) }
     var playing by remember { mutableStateOf<LocalDate?>(null) }
@@ -52,7 +54,7 @@ internal fun DailyArrival(prefs: SharedPreferences, options: Boolean, dismiss: (
                     Switch(enabled, { enabled = it; prefs.edit { putBoolean(ENABLED, it) } })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("金币音效", Modifier.weight(1f))
+                    Text("到账音效", Modifier.weight(1f))
                     Switch(sound, { sound = it; prefs.edit { putBoolean(SOUND, it) } })
                 }
                 Text("每天都有新的 24 小时。动画可以轻触跳过，不会增加记录。")
@@ -67,7 +69,10 @@ internal fun DailyArrival(prefs: SharedPreferences, options: Boolean, dismiss: (
     val day = playing ?: return
     val context = LocalContext.current
     val elapsed = remember(day) { Animatable(0f) }
-    val scene = remember(day) { ArrivalScene(DateTimeFormat.dateWithWeekday(day)) }
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val resources = LocalResources.current
+    val jade = remember(resources) { BitmapFactory.decodeResource(resources, R.drawable.shi_jade) }
+    val scene = remember(day, dark) { ArrivalScene(DateTimeFormat.dateWithWeekday(day), dark, jade) }
     if (sound) DisposableEffect(day) {
         val player = runCatching {
             val audio = context.getSystemService(AudioManager::class.java)
@@ -78,13 +83,13 @@ internal fun DailyArrival(prefs: SharedPreferences, options: Boolean, dismiss: (
         onDispose { player?.release() }
     }
     LaunchedEffect(day) {
-        elapsed.animateTo(3.02f, tween(3020, easing = LinearEasing))
+        val duration = ArrivalScene.DURATION_MS
+        elapsed.animateTo(duration / 1000f, tween(duration, easing = LinearEasing))
         playing = null
     }
     BackHandler { playing = null }
-    val bottom = WindowInsets.navigationBars.getBottom(androidx.compose.ui.platform.LocalDensity.current)
     Canvas(Modifier.fillMaxSize().semantics { contentDescription = "今天的 24 小时已到账" }
         .clickable(onClickLabel = "跳过动画", indication = null, interactionSource = null) { playing = null }) {
-        scene.draw(drawContext.canvas.nativeCanvas, size.width, size.height, elapsed.value, 55.dp.toPx(), bottom)
+        scene.draw(drawContext.canvas.nativeCanvas, size.width, size.height, elapsed.value, button)
     }
 }

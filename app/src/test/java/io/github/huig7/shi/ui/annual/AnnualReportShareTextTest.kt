@@ -27,7 +27,7 @@ class AnnualReportShareTextTest : StatisticsTestFixtures() {
             event(1, "2025-01-10T08:00", "2025-01-10T10:00"),
             event(2, "2025-06-10T08:00", "2025-06-10T12:00", categoryId = 4L, path = "生活"),
         )
-        assertTrue(share.contains("時 · 2025 年度报告"))
+        assertTrue(share.contains("时 · 2025 年度报告"))
         assertTrue(share.contains("记录 6 小时"))
         assertTrue(share.contains("年度称号："))
         assertTrue(share.contains("年度关键词："))

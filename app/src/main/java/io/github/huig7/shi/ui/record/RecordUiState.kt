@@ -29,4 +29,6 @@ data class RecordUiState(
     val conflicts: Int = 0,
     val pendingPlan: io.github.huig7.shi.domain.OverlapPlan? = null,
     val pendingOverwrite: List<Event> = emptyList(),
-)
+) {
+    val presentable get() = !isLoading && (isReady || errorMessage != null)
+}

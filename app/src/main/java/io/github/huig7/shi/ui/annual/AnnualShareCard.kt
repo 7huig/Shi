@@ -177,7 +177,7 @@ internal fun AnnualShareCard(report: AnnualReport, persona: AnnualPersona) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "時",
+                text = "时",
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 24.sp,

@@ -12,9 +12,7 @@ data class SearchFilter(
     val until: Long = Long.MAX_VALUE,
     val longest: Boolean = false,
     val limit: Int = 60,
-) {
-    val empty get() = query.isBlank() && category == null && from == Long.MIN_VALUE
-}
+)
 
 data class SearchPage(
     val events: List<TimelineEvent> = emptyList(),
@@ -27,7 +25,6 @@ internal class SearchRepository(db: AppDatabase) {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun search(filter: SearchFilter, trees: Flow<CategoryTree>): Flow<SearchPage> {
-        if (filter.empty) return flowOf(SearchPage())
         return trees.flatMapLatest { tree ->
             val ids = filter.category?.let(tree::subtreeIds).orEmpty()
             val all = filter.category == null

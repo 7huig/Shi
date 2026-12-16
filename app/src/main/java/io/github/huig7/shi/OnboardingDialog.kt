@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 internal fun OnboardingDialog(onDone: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("欢迎使用時") },
+        title = { Text("欢迎使用时") },
         text = {
             Column {
                 Text(
@@ -33,7 +33,7 @@ internal fun OnboardingDialog(onDone: () -> Unit) {
                 )
                 OnboardingLine("1", "点右下角的加号，可以直接记录，也可以先预估用时。")
                 OnboardingLine("2", "点虚线区域可以补记。长按相邻记录间的时间，拖动调整。")
-                OnboardingLine("3", "左右滑动，或点「時計」查看统计。")
+                OnboardingLine("3", "点底部的「统计」回顾用时，在「计划」里设置提醒。")
             }
         },
         confirmButton = {

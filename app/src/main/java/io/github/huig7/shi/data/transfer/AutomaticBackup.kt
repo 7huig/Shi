@@ -88,7 +88,7 @@ object AutomaticBackup {
             currentCoroutineContext().ensureActive()
             val name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm"))
             val uri = DocumentsContract.createDocument(resolver, parent, "application/json",
-                "時-自动备份-$name.json") ?: throw IOException()
+                "时-自动备份-$name.json") ?: throw IOException()
             try {
                 val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException()
                 stream.use { output -> temp.inputStream().use { it.copyTo(output) } }

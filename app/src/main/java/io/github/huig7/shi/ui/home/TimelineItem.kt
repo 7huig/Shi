@@ -3,7 +3,6 @@ package io.github.huig7.shi.ui.home
 import io.github.huig7.shi.domain.model.SharedBoundary
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,13 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -51,7 +45,6 @@ import androidx.compose.ui.unit.sp
 import io.github.huig7.shi.domain.model.TimelineSegment
 import io.github.huig7.shi.util.DateTimeFormat
 
-private val BlockShape = RoundedCornerShape(14.dp)
 private val EventShape = RoundedCornerShape(8.dp)
 
 @Composable
@@ -97,7 +90,7 @@ fun TimelineSegmentRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 15.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(modifier = Modifier.width(gutter).height(height + 6.dp)) {
@@ -143,7 +136,6 @@ fun TimelineSegmentRow(
                 blockModifier
             }
             UnrecordedBlock(
-                segment = segment,
                 modifier = fillable,
             )
         } else {
@@ -151,7 +143,6 @@ fun TimelineSegmentRow(
             val firstEventId = segment.events.firstOrNull()?.event?.id
             val blockClickable = if (firstEventId != null) {
                 blockModifier
-                    .clip(BlockShape)
                     .combinedClickable(
                         onClick = { onEventClick(firstEventId) },
                         onLongClick = { onEventLongClick(firstEventId) },
@@ -161,7 +152,12 @@ fun TimelineSegmentRow(
             }
             RecordedBlock(
                 segment = segment,
-                modifier = blockClickable,
+                modifier = blockClickable.clip(RoundedCornerShape(
+                    topStart = if (above == null) 22.dp else 6.dp,
+                    topEnd = if (above == null) 22.dp else 6.dp,
+                    bottomStart = if (below == null) 22.dp else 6.dp,
+                    bottomEnd = if (below == null) 22.dp else 6.dp,
+                )),
                 onEventClick = onEventClick,
                 onEventLongClick = onEventLongClick,
             )
@@ -179,26 +175,14 @@ private fun RecordedBlock(
 ) {
     val accent = Color(segment.events.first().categoryColor)
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val background = accent.copy(alpha = if (darkTheme) 0.20f else 0.09f)
-    val border = accent.copy(alpha = if (darkTheme) 0.38f else 0.22f)
-
-    Box(
-        modifier = modifier
-            .clip(BlockShape)
-            .background(background)
-            .border(1.dp, border, BlockShape),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(3.dp)
-                .background(accent.copy(alpha = if (darkTheme) 0.85f else 0.7f)),
-        )
+    val background = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainerLowest,
+        accent, if (darkTheme) 0.29f else 0.18f)
+    Box(modifier.background(background)) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(start = 13.dp, top = 6.dp, end = 8.dp, bottom = 6.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .padding(start = 12.dp, top = 6.dp, end = 12.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             Column {
                 segment.events.forEachIndexed { index, item ->
@@ -224,10 +208,11 @@ private fun RecordedBlock(
                             .padding(horizontal = 2.dp, vertical = 2.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            CategoryDot(colorHex = item.categoryColor, size = 6.dp)
+                            io.github.huig7.shi.ui.common.Symbol(item.iconKey, 22.dp)
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = item.categoryPath,
+                                modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 16.sp,
                                     lineHeight = 20.sp,
@@ -237,6 +222,10 @@ private fun RecordedBlock(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (segment.events.size == 1 && LocalDensity.current.fontScale <= 1.25f) {
+                                Text(DateTimeFormat.durationText(segment.startAt, segment.endAt),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         item.event.note?.let { note ->
                             Text(
@@ -248,14 +237,13 @@ private fun RecordedBlock(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+                                modifier = Modifier.padding(start = 28.dp, top = 2.dp),
                             )
                         }
                     }
                 }
             }
-            // 块高已经为时长行预留空间（见 rememberBlockHeight），这里始终显示，备注再多也不会被挤掉。
-            Text(
+            if (segment.events.size > 1 || LocalDensity.current.fontScale > 1.25f) Text(
                 text = DateTimeFormat.durationText(segment.startAt, segment.endAt),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.sp,
@@ -273,44 +261,14 @@ private fun RecordedBlock(
 
 @Composable
 private fun UnrecordedBlock(
-    segment: TimelineSegment,
     modifier: Modifier,
 ) {
-    val outline = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-
-    Box(
-        modifier = modifier
-            .background(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.10f),
-                shape = BlockShape,
-            )
-            .drawBehind {
-                val stroke = 1.dp.toPx()
-                val path = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            rect = Rect(
-                                left = stroke / 2f,
-                                top = stroke / 2f,
-                                right = size.width - stroke / 2f,
-                                bottom = size.height - stroke / 2f,
-                            ),
-                            cornerRadius = CornerRadius(14.dp.toPx()),
-                        ),
-                    )
-                }
-                drawPath(
-                    path = path,
-                    color = outline,
-                    style = Stroke(
-                        width = stroke,
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(5.dp.toPx(), 5.dp.toPx()),
-                        ),
-                    ),
-                )
-            },
-    )
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    Box(modifier.drawBehind {
+        drawLine(outline, androidx.compose.ui.geometry.Offset(0f, size.height / 2),
+            androidx.compose.ui.geometry.Offset(size.width, size.height / 2), 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+    })
 }
 
 /**
@@ -325,12 +283,12 @@ private fun rememberBlockHeight(segment: TimelineSegment): Dp {
     val extra = (fontScale - 1f) * 30f
     val minutes = ((segment.endAt - segment.startAt).coerceAtLeast(60_000L)) / 60_000f
     return if (segment.isUnrecorded) {
-        (32f + minutes * 0.50f + extra * 0.7f).coerceIn(36f + extra * 0.7f, 120f + extra)
+        (31f + minutes * 0.18f + extra * 0.7f).coerceIn(36f + extra * 0.7f, 65f + extra)
             .dp
     } else {
         val extraRows = (segment.events.size - 1).coerceAtLeast(0) * 28f
-        val proportional = (58f + minutes * 0.60f + extraRows + extra)
-            .coerceIn(62f + extra, 220f + extra * 2f)
+        val proportional = (54f + minutes * 0.45f + extraRows + extra)
+            .coerceIn(62f + extra, 132f + extra * 2f)
         maxOf(proportional, recordedContentHeight(segment, fontScale)).dp
     }
 }
@@ -345,5 +303,6 @@ private fun recordedContentHeight(segment: TimelineSegment, fontScale: Float): F
     val eventCount = segment.events.size
     val noteCount = segment.events.count { it.event.note != null }
     val gaps = (eventCount - 1).coerceAtLeast(0) * 2
-    return 12f + (24f * eventCount + 38f * noteCount + gaps + 19f) * fontScale
+    val duration = if (eventCount > 1 || fontScale > 1.25f) 20f else 0f
+    return 16f + (27f * eventCount + 40f * noteCount + gaps + duration) * fontScale
 }

@@ -92,7 +92,7 @@ internal fun CategoryUsageRow(
             .padding(horizontal = 12.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f) else Color.Transparent,
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f) else MaterialTheme.colorScheme.surfaceContainerLowest,
             )
             .selectable(selected = selected, onClick = onSelect)
             .heightIn(min = 48.dp)

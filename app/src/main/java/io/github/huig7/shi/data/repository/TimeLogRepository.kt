@@ -91,13 +91,15 @@ class TimeLogRepository(private val database: AppDatabase, private val scope: Co
     suspend fun deleteEvent(id: Long) = events.deleteEvent(id)
     suspend fun restoreEvent(event: Event) = events.restoreEvent(event)
     suspend fun undo(change: UndoSave) = events.undo(change)
-    suspend fun createCategory(name: String, parentId: Long?, colorHex: Long) = groups.createCategory(name, parentId, colorHex)
+    suspend fun createCategory(name: String, parentId: Long?, colorHex: Long, iconKey: String = "") =
+        groups.createCategory(name, parentId, colorHex, iconKey)
     suspend fun updateCategory(
         id: Long,
         name: String,
         colorHex: Long,
         parentId: Long?,
-    ) = groups.updateCategory(id, name, colorHex, parentId)
+        iconKey: String = "",
+    ) = groups.updateCategory(id, name, colorHex, parentId, iconKey)
     suspend fun moveCategory(categoryId: Long, targetIndex: Int) = groups.moveCategory(categoryId, targetIndex)
     suspend fun countEventsInSubtree(categoryId: Long) = groups.countEventsInSubtree(categoryId)
     suspend fun deleteCategory(
@@ -116,6 +118,7 @@ internal fun List<EventEntity>.toTimeline(tree: CategoryTree): List<TimelineEven
             TimelineEvent(
                 event = event,
                 categoryPath = tree.pathOf(event.categoryId),
+                iconKey = tree.iconFor(event.categoryId),
                 categoryColor = tree.find(event.categoryId)?.category?.colorHex ?: 0xFF9AA29A,
             )
         }

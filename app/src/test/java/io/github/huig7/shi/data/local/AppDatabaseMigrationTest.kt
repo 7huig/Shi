@@ -191,8 +191,8 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun fullChain1To14_matchesSchemaAndConvertsEvents() {
-        val name = "migration-1-14"
+    fun fullChain1To15_matchesSchemaAndConvertsEvents() {
+        val name = "migration-1-15"
         createDatabase(name, 1) { db ->
             insertCategory(db, 1, "工作")
             listOf(
@@ -210,14 +210,15 @@ class AppDatabaseMigrationTest {
         }
 
         val db = helper.runMigrationsAndValidate(
-            name, 14, true,
+            name, 15, true,
             AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3,
             AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5,
             AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
             AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9,
-            AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, MIGRATION_13_14,
+            AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
         )
         db.use {
+            assertEquals(0L, it.longColumn("SELECT length(iconKey) FROM category WHERE id = 1").single())
             assertEquals(0L, it.longColumn("SELECT archived FROM category WHERE id = 1").single())
             assertEquals(listOf(1801000L, 1802000L, 1803000L), it.longColumn("SELECT endAt FROM event ORDER BY id"))
             assertEquals(listOf("写代码", "读书", "会议 / 纪要"), it.stringColumn("SELECT note FROM event ORDER BY id"))

@@ -23,9 +23,9 @@ internal fun buildAnnualReportText(
 ): String {
     val lines = mutableListOf<String>()
     lines += if (report.isPartial) {
-        "時 · ${report.year} 年度报告（截至 ${DateTimeFormat.monthDay(report.throughDate)}）"
+        "时 · ${report.year} 年度报告（截至 ${DateTimeFormat.monthDay(report.throughDate)}）"
     } else {
-        "時 · ${report.year} 年度报告"
+        "时 · ${report.year} 年度报告"
     }
     lines += "记录 ${DateTimeFormat.durationText(report.totalMillis)} · ${report.activeDays} 天"
     lines += "年度称号：${persona.title}"
@@ -68,7 +68,7 @@ internal fun annualDeltaText(ratio: Float): String = when {
 internal fun shareAnnualReportText(context: Context, report: AnnualReport) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "時 · ${report.year} 年度报告")
+        putExtra(Intent.EXTRA_SUBJECT, "时 · ${report.year} 年度报告")
         putExtra(Intent.EXTRA_TEXT, buildAnnualReportText(report))
     }
     context.startActivity(Intent.createChooser(intent, "分享年度报告"))
@@ -95,7 +95,7 @@ internal suspend fun shareAnnualReportImage(
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "時 · $year 年度报告")
+        putExtra(Intent.EXTRA_SUBJECT, "时 · $year 年度报告")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "分享年度报告"))

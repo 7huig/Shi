@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>时 · 设计预览</title>
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="views.css">
+<link rel="stylesheet" href="moments.css">
+<link rel="stylesheet" href="fonts.css">
+</head>
+<body>
+<header>
+  <h1>时 <span>设计预览</span></h1>
+  <div class="shortcuts" aria-label="预览场景">
+    <button data-demo="home">记录</button><button data-demo="new">新建</button><button data-demo="plan">计划</button><button data-demo="stats">统计</button><button data-demo="year">年度报告</button><button data-demo="arrival">每日到账</button>
+  </div>
+  <button data-demo="theme">深浅切换</button>
+</header>
+<main id="shi-material">
+  <article class="shitime" aria-label="时 · 记录" data-start="home"></article>
+  <article class="shitime" aria-label="时 · 新建" data-start="new"></article>
+  <article class="shitime" aria-label="时 · 统计" data-start="stats"></article>
+</main>
+<footer>示例数据仅在此页中使用，刷新可还原。<span>长按两个色块之间的时间可调整分界。</span></footer>
+<script src="symbols.js"></script>
+<script src="art.js"></script>
+
+<script src="ledger.js"></script>
+<script src="views.js"></script>
+<script src="review.js"></script>
+<script src="motion.js"></script>
+<script src="events.js"></script>
+</body></html>

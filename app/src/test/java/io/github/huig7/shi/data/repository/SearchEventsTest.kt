@@ -81,7 +81,7 @@ class SearchEventsTest {
     }
 
     @Test
-    fun blankKeywordWithoutCategoryStaysEmpty() = runBlocking {
+    fun blankKeywordWithoutCategoryPaginatesAllRecords() = runBlocking {
         val db = database()
         try {
             val categoryId = db.categoryDao().insert(
@@ -90,7 +90,11 @@ class SearchEventsTest {
             insertEvent(db, "写代码", categoryId, "uuid-1")
             val repository = TimeLogRepository(db)
 
-            assertEquals(0, repository.searchEvents("", null).first().size)
+            insertEvent(db, "", categoryId, "uuid-2")
+            val first = repository.search(SearchFilter(limit = 1)).first()
+            assertEquals(2, first.totals.count)
+            assertEquals(listOf(""), first.events.map { it.event.note })
+            assertEquals(listOf("", "写代码"), repository.searchEvents("", null).first().map { it.event.note })
         } finally {
             db.close()
         }

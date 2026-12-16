@@ -19,4 +19,5 @@ data class TimelineEvent(
     val event: Event,
     val categoryPath: String,
     val categoryColor: Long,
+    val iconKey: String = "",
 )

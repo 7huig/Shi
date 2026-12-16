@@ -28,6 +28,7 @@ data class CategoryEditor(
     val parentId: Long?,
     val name: String,
     val colorHex: Long,
+    val iconKey: String = "",
 )
 
 data class PendingCategoryDelete(
@@ -43,7 +44,7 @@ data class CategoryManageUiState(
     val editor: CategoryEditor? = null,
     val pendingDelete: PendingCategoryDelete? = null,
     val message: String? = null,
-    /** 已展开的分类 id；默认空 = 全部收起，只看到根分类。 */
+    /** 已展开的分类 id；默认展开，显示所有层级的计划。 */
     val expandedIds: Set<Long> = emptySet(),
     /** 当前是否所有「有子分类」的节点都已展开，用于顶栏「全部展开 / 全部收起」。 */
     val allExpanded: Boolean = false,
@@ -56,7 +57,7 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
         val pendingDelete: PendingCategoryDelete? = null,
         val message: String? = null,
         /** 展开状态不落库，只保存在进程内；离开分类页再回来仍然保留。 */
-        val expanded: Set<Long> = emptySet(),
+        val collapsed: Set<Long> = emptySet(),
     )
 
     private val transient = MutableStateFlow(Transient())
@@ -71,8 +72,8 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
             editor = local.editor,
             pendingDelete = local.pendingDelete,
             message = local.message,
-            expandedIds = local.expanded,
-            allExpanded = branches.isNotEmpty() && branches.all { it in local.expanded },
+            expandedIds = branches - local.collapsed,
+            allExpanded = branches.isNotEmpty() && branches.all { it !in local.collapsed },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -90,7 +91,7 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
         transient.update { local ->
             local.copy(
                 // 在收起的父分类上「+」新建子分类时，先展开它，否则新分类保存后看不到。
-                expanded = if (parent == null) local.expanded else local.expanded + parent.category.id,
+                collapsed = if (parent == null) local.collapsed else local.collapsed - parent.category.id,
                 editor = CategoryEditor(
                     id = null,
                     parentId = parent?.category?.id,
@@ -109,6 +110,7 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
                     parentId = node.category.parentId,
                     name = node.category.name,
                     colorHex = node.category.colorHex,
+                    iconKey = node.category.iconKey,
                 ),
             )
         }
@@ -118,6 +120,10 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
         transient.update { current ->
             current.copy(editor = current.editor?.copy(name = value))
         }
+    }
+
+    fun onEditorIconChange(key: String) {
+        transient.update { it.copy(editor = it.editor?.copy(iconKey = key)) }
     }
 
     fun onEditorColorChange(colorHex: Long) {
@@ -135,7 +141,7 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
                 .orEmpty()
             current.copy(
                 editor = current.editor?.copy(parentId = parentId),
-                expanded = current.expanded + newlyExpanded,
+                collapsed = current.collapsed - newlyExpanded,
             )
         }
     }
@@ -151,7 +157,7 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
         viewModelScope.launch {
             try {
                 if (editor.id == null) {
-                    repository.createCategory(name, editor.parentId, editor.colorHex)
+                    repository.createCategory(name, editor.parentId, editor.colorHex, editor.iconKey)
                     transient.update { it.copy(editor = null) }
                 } else {
                     when (
@@ -159,6 +165,7 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
                             id = editor.id,
                             name = name,
                             colorHex = editor.colorHex,
+                            iconKey = editor.iconKey,
                             parentId = editor.parentId,
                         )
                     ) {
@@ -296,10 +303,10 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
     fun toggleExpanded(categoryId: Long) {
         transient.update { local ->
             local.copy(
-                expanded = if (categoryId in local.expanded) {
-                    local.expanded - categoryId
+                collapsed = if (categoryId in local.collapsed) {
+                    local.collapsed - categoryId
                 } else {
-                    local.expanded + categoryId
+                    local.collapsed + categoryId
                 },
             )
         }
@@ -307,12 +314,12 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
 
     /** 展开所有「有子分类」的节点；只影响可见性，不落库。 */
     fun expandAll() {
-        transient.update { it.copy(expanded = branchIds(uiState.value.tree)) }
+        transient.update { it.copy(collapsed = emptySet()) }
     }
 
     /** 全部收起，只保留根分类。 */
     fun collapseAll() {
-        transient.update { it.copy(expanded = emptySet()) }
+        transient.update { it.copy(collapsed = branchIds(uiState.value.tree)) }
     }
 
     companion object {

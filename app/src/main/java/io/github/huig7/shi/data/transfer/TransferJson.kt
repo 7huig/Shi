@@ -12,8 +12,8 @@ import org.json.JSONObject
 /**
  * 备份文件的 JSON 编解码。
  *
- * 当前写出 { schema: 7, exportedAt, categories: [...], events: [...], plans: [...] }，
- * 并兼容读取 schema 1 / 2 / 3 / 4 / 5 / 6（旧文件的计划没有 fixedTimes 数组时读取单个固定时间字段，
+ * 当前写出 { schema: 8, exportedAt, categories: [...], events: [...], plans: [...] }，
+ * 并兼容读取 schema 1 / 2 / 3 / 4 / 5 / 6 / 7（旧文件的计划没有 fixedTimes 数组时读取单个固定时间字段，
  * 旧版 lastCompletedAt 会忽略）。
  * 只依赖 Android 自带的 org.json，不引入额外依赖。
  *
@@ -21,7 +21,7 @@ import org.json.JSONObject
  * 方便调用方把 message 直接展示给用户；note 缺失 / 为空按 null 处理。
  */
 object TransferJson {
-    internal const val SCHEMA_VERSION = 7
+    internal const val SCHEMA_VERSION = 8
     private const val MIN_SUPPORTED_SCHEMA = 1
     private const val FALLBACK_COLOR = 0xFF9AA29A
     private const val INVALID_MESSAGE = "不是有效的数据文件"
@@ -40,6 +40,7 @@ object TransferJson {
                     }
                     put("sortOrder", category.sortOrder)
                     put("colorHex", category.colorHex)
+                    put("iconKey", category.iconKey)
                     put("isSystem", category.isSystem)
                     put("archived", category.archived)
                 },
@@ -165,6 +166,7 @@ object TransferJson {
             } else {
                 FALLBACK_COLOR
             },
+            iconKey = optString("iconKey", "").takeIf { it.length <= 32 && it.all(Char::isLetter) }.orEmpty(),
             archived = optBoolean("archived", false),
             isSystem = has("isSystem") && !isNull("isSystem") && getBoolean("isSystem"),
         )
