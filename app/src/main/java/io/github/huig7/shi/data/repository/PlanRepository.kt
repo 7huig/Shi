@@ -129,6 +129,7 @@ internal class PlanRepository(private val database: AppDatabase) {
         idMap: Map<Long, Long>,
         overwrite: Boolean,
     ) = database.withTransaction {
+        var written = 0
         plans.forEach { plan ->
             val targetId = idMap[plan.categoryId] ?: return@forEach
             if (!overwrite && dao.getById(targetId) != null) return@forEach
@@ -146,6 +147,7 @@ internal class PlanRepository(private val database: AppDatabase) {
                 ),
             )
             fixedTimeDao.deleteByCategory(targetId)
+            written++
             plan.fixedTimes.forEach { fixed ->
                 if (fixed.minuteOfDay !in 0 until MINUTES_PER_DAY) return@forEach
                 fixedTimeDao.insert(
@@ -158,6 +160,7 @@ internal class PlanRepository(private val database: AppDatabase) {
                 )
             }
         }
+        written
     }
 
     private fun sanitizeFixedTimes(times: List<FixedTimePlan>): List<FixedTimePlan> =

@@ -20,6 +20,11 @@ internal data class SearchControls(
     val filter: SearchFilter = SearchFilter(),
     val window: StatsWindow? = null,
 ) {
+    companion object {
+        fun forStatistics(window: StatsWindow, categoryId: Long) =
+            SearchControls(SearchFilter(category = categoryId)).within(window)
+    }
+
     fun within(range: StatsWindow?) = copy(
         window = range,
         filter = filter.copy(
@@ -33,11 +38,7 @@ internal data class SearchControls(
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModel(private val repository: TimeLogRepository) : ViewModel() {
     /** 筛选弹窗需要的分类树；与数据库保持同步，分类改名 / 删除后立即反映。 */
-    val categoryTree: StateFlow<CategoryTree> = repository.categoryTree.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = CategoryTree(),
-    )
+    val categoryTree: Flow<CategoryTree> = repository.categoryTree
 
     private val controls = MutableStateFlow(SearchControls())
     internal val state = controls.asStateFlow()
@@ -51,6 +52,10 @@ class SearchViewModel(private val repository: TimeLogRepository) : ViewModel() {
     }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     fun clearFilters() { controls.value = SearchControls() }
+
+    fun openStatistics(window: StatsWindow, categoryId: Long) {
+        controls.value = SearchControls.forStatistics(window, categoryId)
+    }
 
     private fun updateFilter(change: (SearchFilter) -> SearchFilter) {
         controls.update { it.copy(filter = change(it.filter)) }

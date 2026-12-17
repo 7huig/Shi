@@ -24,6 +24,18 @@ class TimelineBuilderTest {
         assertTrue(days.isEmpty())
     }
 
+    @Test fun homeCanAnchorTodayWhenOnlyOlderHistoryExists() {
+        val now = at(today.atTime(9, 0))
+        val history = event(1, "2026-10-31T09:00", "2026-10-31T10:00")
+        for (events in listOf(listOf(history), emptyList())) {
+            val days = TimelineBuilder.build(events, today, now, zone, includeToday = true)
+            val anchor = days.single { it.isToday }
+            assertEquals(today, anchor.date)
+            assertTrue(anchor.segments.single().isUnrecorded)
+            assertEquals(now, anchor.segments.single().endAt)
+        }
+    }
+
     @Test
     fun fillsWholePastDayAndSortsAscending() {
         val days = build(

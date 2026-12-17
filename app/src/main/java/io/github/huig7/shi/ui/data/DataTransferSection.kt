@@ -3,6 +3,8 @@ package io.github.huig7.shi.ui.data
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -142,7 +144,7 @@ fun DataTransferSection(
     }
 
     state.preview?.let { snapshot ->
-        ImportModeDialog(snapshot, state.span, viewModel::dismiss) { viewModel.restore(context.applicationContext, it) }
+        ImportModeDialog(snapshot, state.span, state.mergeConflict, viewModel::dismiss) { viewModel.restore(context.applicationContext, it) }
     }
 }
 
@@ -187,6 +189,7 @@ private fun TransferButton(
 private fun ImportModeDialog(
     snapshot: LedgerSnapshot,
     span: String,
+    mergeConflict: String?,
     onDismiss: () -> Unit,
     onSelect: (ImportMode) -> Unit,
 ) {
@@ -195,7 +198,7 @@ private fun ImportModeDialog(
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("覆盖本机全部数据？") },
-            text = { Text("将替换分类、记录和计划，覆盖前自动保留一份本机恢复快照。进行中的预估会清除，不包含在快照中。") },
+            text = { Text("将替换分类、记录、计划、周回顾和年度心愿，覆盖前自动保留一份本机恢复快照。进行中的预估会清除，不包含在快照中。") },
             confirmButton = { TextButton(onClick = { onSelect(ImportMode.REPLACE) }) { Text("确认覆盖") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("返回") } },
         )
@@ -205,18 +208,22 @@ private fun ImportModeDialog(
         onDismissRequest = onDismiss,
         title = { Text("导入数据") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (snapshot.exportedAt > 0) Text("备份日期 " + DateTimeFormat.isoDate(snapshot.exportedAt))
                 Text("${snapshot.categories.size} 个分类 · ${snapshot.events.size} 条记录 · ${snapshot.plans.size} 个计划")
                 Text("${snapshot.guesses.size} 次周回顾 · ${snapshot.wishes.size} 个年度心愿")
                 if (span.isNotEmpty()) Text(span)
                 Spacer(Modifier.height(10.dp))
-                ImportModeOption(
-                    title = "合并导入",
-                    description = "保留现有数据，复用同名同父分类，跳过已导入事件。",
-                    warning = false,
-                    onClick = { onSelect(ImportMode.MERGE) },
-                )
+                if (mergeConflict != null) {
+                    Text("暂停合并 · $mergeConflict", color = MaterialTheme.colorScheme.error)
+                } else {
+                    ImportModeOption(
+                        title = "合并导入",
+                        description = "复用同名同父分类，保留已有计划，跳过已导入记录。",
+                        warning = false,
+                        onClick = { onSelect(ImportMode.MERGE) },
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 ImportModeOption(
                     title = "覆盖导入",

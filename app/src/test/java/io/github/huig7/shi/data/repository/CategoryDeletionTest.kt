@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import io.github.huig7.shi.data.local.AppDatabase
 import io.github.huig7.shi.data.local.entity.CategoryEntity
 import io.github.huig7.shi.data.local.entity.EventEntity
-import io.github.huig7.shi.domain.model.Event
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -167,21 +166,11 @@ class CategoryDeletionTest {
                 CategoryEntity(name = "工作", parentId = null, sortOrder = 0, colorHex = 0xFF000001),
             )
             val repository = TimeLogRepository(db)
-            // 事件还没入库，分类就被删掉了；撤销删除不能凭空造一个「未分类」。
+            val saved = repository.saveEventResolved(null, "写代码", 0L, 60000L, categoryId,
+                io.github.huig7.shi.domain.OverlapPlan()) as SaveEventResult.Saved
+            val deletion = repository.deleteEvent(saved.id)!!
             db.categoryDao().deleteById(categoryId)
-            val restored = repository.restoreEvent(
-                Event(
-                    id = 1L,
-                    note = "写代码",
-                    startAt = 1_000L,
-                    endAt = 2_000L,
-                    categoryId = categoryId,
-                    createdAt = 1L,
-                    updatedAt = 1L,
-                    uuid = "restore-missing-category",
-                ),
-            )
-
+            val restored = repository.undo(deletion)
             assertEquals(false, restored)
             assertEquals(0, db.eventDao().getAll().size)
         } finally {

@@ -51,7 +51,7 @@ class StatsLabelTest : StatisticsTestFixtures() {
     @Test
     fun customRangeLabelAddsYearsAcrossNewYear() {
         assertEquals(
-            "10月1日 – 10月15日",
+            "10月1–15日",
             statsLabel(StatsWindows.custom(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 15), zone), nowMillis, zone),
         )
         assertEquals(

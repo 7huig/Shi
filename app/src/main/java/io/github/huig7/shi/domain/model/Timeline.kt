@@ -33,10 +33,11 @@ object TimelineBuilder {
         today: LocalDate,
         now: Long,
         zone: ZoneId,
+        includeToday: Boolean = false,
     ): List<TimelineDay> {
-        if (events.isEmpty()) return emptyList()
-
         val byDate = sortedMapOf<LocalDate, MutableList<TimelineEvent>>()
+        // 首页有历史数据就保留今天的锚点，哪怕全部历史还在分页窗口外。
+        if (includeToday) byDate[today] = mutableListOf()
         events.forEach { item ->
             val startAt = item.event.startAt
             val endAt = item.event.startAt + item.event.durationMillis

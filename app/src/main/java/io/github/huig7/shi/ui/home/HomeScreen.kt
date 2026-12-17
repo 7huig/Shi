@@ -24,6 +24,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import io.github.huig7.shi.ui.common.DatePickerSheet
 import io.github.huig7.shi.util.DateTimeFormat
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.launch
 
 /**
@@ -64,6 +67,20 @@ fun TimelinePage(
     onPlanRecord: (Long) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
+    var deleteId by remember { mutableStateOf<Long?>(null) }
+    val scope = rememberCoroutineScope()
+    var emptyDateMessage by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    deleteId?.let { id ->
+        val target = state.events.firstOrNull { it.event.id == id }
+        if (target != null) io.github.huig7.shi.ui.record.DeleteRecordDialog(
+            description = target.categoryPath + " · " + DateTimeFormat.rangeText(target.event.startAt, target.event.endAt),
+            onDelete = {
+                deleteId = null
+                onEventLongClick(id)
+            },
+            onDismiss = { deleteId = null },
+        )
+    }
     LaunchedEffect(state.days.isEmpty()) {
         if (state.days.isEmpty()) onDateVisible(LocalDate.now(DateTimeFormat.zone()))
     }
@@ -84,16 +101,39 @@ fun TimelinePage(
                     onOlder = onOlder,
                     jump = state.jump,
                     onGoTo = onGoTo,
-                    onArrived = onArrived,
+                    onArrived = { emptyDate ->
+                        emptyDateMessage?.cancel()
+                        onArrived()
+                        if (emptyDate != null && emptyDate < LocalDate.now()) {
+                            emptyDateMessage = scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    "${DateTimeFormat.monthDay(emptyDate)}没有记录",
+                                    actionLabel = "补记这一天",
+                                    duration = SnackbarDuration.Long,
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    val (start, end) = historicalGap(emptyDate, LocalTime.now())
+                                    onFillGap(start, end)
+                                }
+                            }
+                        }
+                    },
                     onEventClick = onEventClick,
-                    onEventLongClick = onEventLongClick,
+                    onEventLongClick = { deleteId = it },
                     onFillGap = onFillGap,
                     onMoveBoundary = onMoveBoundary,
-                    snackbarHostState = snackbarHostState,
                 )
             }
         }
     }
+}
+
+// 以当前时刻往前半小时作为可调整的初值，凌晨补记时两端都留在选中的日期。
+internal fun historicalGap(date: LocalDate, now: LocalTime): Pair<Long, Long> {
+    val zone = DateTimeFormat.zone()
+    val first = date.atStartOfDay(zone)
+    val end = date.atTime(now.withSecond(0).withNano(0)).atZone(zone).coerceAtLeast(first.plusMinutes(30))
+    return end.minusMinutes(30).toInstant().toEpochMilli() to end.toInstant().toEpochMilli()
 }
 
 @Composable
@@ -131,20 +171,21 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
     onOlder: () -> Unit,
     onGoTo: (LocalDate) -> Unit,
     jump: Pair<LocalDate, Long>?,
-    onArrived: () -> Unit,
+    onArrived: (LocalDate?) -> Unit,
     days: List<HomeDay>,
     onEventClick: (Long) -> Unit,
     onEventLongClick: (Long) -> Unit,
     onFillGap: (Long, Long) -> Unit,
     onMoveBoundary: (SharedBoundary, Long) -> Unit,
-    snackbarHostState: SnackbarHostState,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var pickerDate by remember { mutableStateOf<LocalDate?>(null) }
     val offset = if (canLoadMore) 1 else 0
     val itemCount = offset + days.size + days.sumOf { it.segments.size } + days.count { it.isToday }
-    val latest = days.lastOrNull()?.segments?.lastOrNull { !it.isUnrecorded }?.endAt ?: 0L
+    val todayIndex = days.indexOfFirst { it.isToday }
+    val latest = days.getOrNull(todayIndex)
+        ?.segments?.lastOrNull { !it.isUnrecorded }?.endAt ?: 0L
     var last by rememberSaveable { mutableStateOf<Long?>(null) }
     var following by rememberSaveable { mutableStateOf(true) }
     var pickedDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
@@ -157,29 +198,34 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
             header to day.date
         }
     }
+    val todayEnd = if (todayIndex < 0) itemCount - 1 else
+        dayIndices[todayIndex].first + 1 + days[todayIndex].segments.size
     LaunchedEffect(dayIndices, listState) {
         androidx.compose.runtime.snapshotFlow {
             pickedDay?.takeIf { date -> days.any { it.date == date } } ?: if (nearBottom) days.lastOrNull()?.date
             else dayIndices.lastOrNull { it.first <= listState.firstVisibleItemIndex }?.second
         }.collect { if (it != null) onDateVisible(it) }
     }
-    LaunchedEffect(latest, jump) {
+    val todayDate = days.getOrNull(todayIndex)?.date
+    var lastToday by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    LaunchedEffect(latest, jump, todayDate) {
         if (jump != null) {
             val index = indexOfDay(days, jump.first)
             if (jump.first == LocalDate.now() && itemCount > 0) {
                 pickedDay = null
-                listState.scrollToItem(itemCount - 1)
+                listState.scrollToItem(todayEnd)
             } else if (index != null) {
                 listState.scrollToItem(index + offset)
                 // 两天的内容同时容得下时，仍以用户刚刚选择的那天为标题。
                 pickedDay = jump.first
-            } else scope.launch { snackbarHostState.showSnackbar("这天没有记录") }
-            onArrived()
-        } else if (itemCount > 0 && (last == null || (following && latest > (last ?: 0L)))) {
+            }
+            onArrived(jump.first.takeIf { index == null })
+        } else if (itemCount > 0 && (last == null || (following && (todayDate != lastToday || latest > (last ?: 0L))))) {
             pickedDay = null
-            listState.scrollToItem(itemCount - 1)
+            listState.scrollToItem(todayEnd)
         }
         last = latest
+        lastToday = todayDate
     }
     LaunchedEffect(listState.isScrollInProgress, nearBottom) {
         if (listState.isScrollInProgress) pickedDay = null
@@ -237,10 +283,7 @@ private fun androidx.compose.foundation.layout.BoxScope.TimelineList(
         OutlinedButton(onClick = {
             scope.launch {
                 pickedDay = null
-                val today = indexOfDay(days, LocalDate.now())
-                val lastToday = if (today == null) itemCount - 1 else
-                    offset + today + 1 + (days.firstOrNull { it.isToday }?.segments?.size ?: 0)
-                listState.scrollToItem(lastToday.coerceAtMost(itemCount - 1))
+                listState.scrollToItem(todayEnd)
             }
         },
             colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surface),

@@ -1,6 +1,8 @@
 package io.github.huig7.shi.ui.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,11 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -67,7 +72,11 @@ internal fun RingSection(
     segments: List<RingSegment>,
     selectedSegment: RingSegment?,
     onSegmentSelected: (List<Long>?) -> Unit,
+    onViewRecords: (Long) -> Unit,
 ) {
+    val usage = selectedSegment?.usage?.takeIf { it.categoryId > 0 && it.eventCount > 0 }
+    val action = usage?.let { "查看这 ${it.eventCount} 条记录" }
+    val separateAction = LocalDensity.current.fontScale > 1.15f || (usage?.eventCount ?: 0) >= 1000
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
     val isEmpty = summary.totalMillis <= 0L
@@ -155,16 +164,17 @@ internal fun RingSection(
                 }
             }
             Column(
-                modifier = Modifier.widthIn(max = 140.dp),
+                modifier = Modifier.widthIn(max = 108.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (selectedSegment != null) {
                     Text(
                         text = selectedSegment.usage.name,
                         fontSize = 13.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        maxLines = 1,
                         textAlign = TextAlign.Center,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -177,33 +187,42 @@ internal fun RingSection(
                         else -> DateTimeFormat.durationText(summary.totalMillis)
                     },
                     fontSize = 15.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (selectedSegment != null) {
-                        "第${selectedSegment.layer + 1}层 · ${selectedSegment.usage.eventCount} 条记录"
-                    } else {
-                        "共 ${summary.eventCount} 条记录"
-                    },
-                    fontSize = 11.sp,
-                    color = mutedColor,
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                )
                 if (selectedSegment != null && selectedPercent != null) {
-                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "占比 $selectedPercent%",
+                        text = "第${selectedSegment.layer + 1}层 · $selectedPercent%",
                         fontSize = 10.sp,
+                        lineHeight = 13.sp,
                         color = mutedColor,
                         maxLines = 1,
                     )
                 }
+                if (usage != null && !separateAction) {
+                    Text(
+                        text = "$action ›",
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClickLabel = action) { onViewRecords(usage.categoryId) }
+                            .padding(horizontal = 3.dp, vertical = 5.dp),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                    )
+                } else if (usage == null) {
+                    Text("共 ${selectedSegment?.usage?.eventCount ?: summary.eventCount} 条记录",
+                        fontSize = 11.sp, color = mutedColor, textAlign = TextAlign.Center)
+                }
             }
+        }
+        if (usage != null && action != null && separateAction) {
+            TextButton(onClick = { onViewRecords(usage.categoryId) }) { Text("$action ›") }
         }
     }
 }

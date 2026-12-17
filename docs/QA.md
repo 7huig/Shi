@@ -2,25 +2,31 @@
 
 [← 返回 README](../README.md)
 
-## 0.7.0 验证
+## 1.0.0 验证
 
-- [x] 255 项 JVM 测试通过，Debug 和 Release Lint 均无问题。Debug、Preview 和签名 Release 构建通过。签名证书与 0.6.0 正式版一致。
-- [x] Android 12（API 31）模拟器上从 0.6.0 正式版覆盖安装，分类、记录起止时间与时长保留。检查新建、放弃修改、周统计、分类计划、搜索默认结果、按周筛选、排序与打开编辑。
-- [x] 体验版检查记录侧滑退出、时间条右端对齐现在、展开分类、编辑分类与计划、玉币落入加号。
-- [ ] 真机检查自然跨日到账、静音与振动、降低动画设置、大字号和横屏。
+- 选中统计环图扇区应停留在统计页。点击「查看这 3 条记录」才进入搜索。核对周期、子分类和条数。大字体时入口移至环图下方。
+- 从搜索返回后，核对统计周期、滚动位置和选中扇区。从顶栏重新打开搜索应回到全部记录。
+- 检查冷启动、跨日回到前台和更多菜单。启动后直接进入应用，保留首次使用说明、年度报告和数据备份。
+
+### 安装与构建
+
+- [x] 266 项 JVM 测试通过，Debug 和 Release Lint 均无问题。Debug、Preview 和签名 Release 构建通过。签名证书与 0.7.0 正式版一致。
+- [x] Android 12（API 31）模拟器上从 0.7.0 正式版覆盖安装，可从搜索打开原来的「工作 / 沟通」记录。检查新建、放弃修改、周统计、分类计划、搜索默认结果、按周筛选、排序与打开编辑。
+- [x] 体验版用虚构账本检查补记、周统计、散步扇区、搜索与返回。年度报告显示 270 天、694 条记录，其中 171 天记过散步。
+- [ ] 真机检查自然跨日、大字号和横屏。
 - [ ] 补测 Android 16、系统重启后自动备份、外部分享及不同厂商的省电限制。
 
 ### 重现正式版升级
 
-在空白、可丢弃的模拟器里安装 0.6.0 正式版。用实际模拟器序列号代替下方示例。脚本使用 Python 3、ADB 与 UI Automator。测试需在同一天完成。
+在空白、可丢弃的模拟器里安装 0.7.0 正式版。用实际模拟器序列号代替下方示例。脚本使用 Python 3、ADB 与 UI Automator。测试需在同一天完成。
 
 ```sh
 python tools/shi_ui_smoke.py emulator-5554 seed
-adb -s emulator-5554 install -r Shi-0.7.0.apk
+adb -s emulator-5554 install -r Shi-1.0.0.apk
 python tools/shi_ui_smoke.py emulator-5554 verify
 ```
 
-历史验收记录见 [v0.6.0 文档](https://github.com/7huig/Shi/blob/v0.6.0/docs/QA.md)。
+历史验收记录见 [v0.7.0 文档](https://github.com/7huig/Shi/blob/v0.7.0/docs/QA.md)。
 
 ## 常见问题
 
@@ -42,7 +48,7 @@ python tools/shi_ui_smoke.py emulator-5554 verify
 
 ### release 包为什么比 debug 小这么多？
 
-Debug 包包含调试工具依赖。Release 开启 R8 代码压缩与资源收缩，0.7.0 的签名 APK 约 3.3 MB。
+Debug 包包含调试工具依赖。Release 开启 R8 代码压缩与资源收缩，1.0.0 的签名 APK 约 3.2 MB。
 
 ### release 签名怎么配置？密钥丢了怎么办？
 
@@ -73,4 +79,4 @@ keyPassword=你的密码
 
 ### 截图是怎么生成的？
 
-在模拟器 / 真机上截取 1080×2400 的 PNG，再等比缩到 720px 宽、转成 WebP（quality 82）放进 `docs/screenshots/`，仓库里只保留 `.webp`，避免 README 加载几 MB 的 PNG。
+在模拟器 / 真机上截取 1080 像素宽 的 PNG，再等比缩到 720px 宽、转成 WebP（quality 82）放进 `docs/screenshots/`，仓库里只保留 `.webp`，避免 README 加载几 MB 的 PNG。

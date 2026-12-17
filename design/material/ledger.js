@@ -79,7 +79,6 @@ const root=document.getElementById('shi-material')
 const devices=[]
 const screen=(d,html,view)=>{
  d.disconnect?.();d.disconnect=null
- d.stop?.()
  d.el.innerHTML=html;d.el.dataset.view=view
  d.view=view
  for(const b of d.el.querySelectorAll('button[data-go]'))if(!b.ariaLabel&&!b.textContent)b.ariaLabel='打开'
@@ -193,7 +192,6 @@ function home(d){
 }
 function menu(d){
  screen(d,heading('更多')+'<div class="scroll inset">'+
-  menuRow('year','archive','年度报告','2026')+menuRow('arrival','dial','每日到账','重播')+
-  menuRow('sound',d.audio?'volume':'mute','到账音效',d.audio?'开':'关')+
+  menuRow('year','archive','年度报告','2026')+
   menuRow('theme','moon','外观',getComputedStyle(d.el).getPropertyValue('--resolved').trim()==='dark'?'深色':'浅色')+'</div>','more')
 }

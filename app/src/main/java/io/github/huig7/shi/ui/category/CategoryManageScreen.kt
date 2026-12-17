@@ -304,6 +304,7 @@ fun CategoryManageScreen(
             pending = pending,
             tree = state.tree,
             onDismiss = onDeleteDismiss,
+            onArchive = { onDeleteDismiss(); onArchive(pending.node) },
             onConfirm = onDeleteConfirm,
             onMoveEvents = onDeleteMoveEvents,
         )

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,6 +35,9 @@ data class CategoryEditor(
 data class PendingCategoryDelete(
     val node: CategoryNode,
     val eventCount: Int,
+    val planCount: Int,
+    val guessCount: Int,
+    val wishCount: Int,
     /** 保留记录时默认改挂的目标；根分类没有父级，为 null，交给用户选择。 */
     val moveTargetId: Long?,
     val moveTargetName: String?,
@@ -182,6 +186,8 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
                 throw error
             } catch (e: BudgetException) {
                 transient.update { it.copy(message = e.message) }
+            } catch (e: IllegalArgumentException) {
+                transient.update { it.copy(message = e.message) }
             } catch (_: Exception) {
                 // 保留编辑器内容，允许直接重试。
                 transient.update { it.copy(message = "保存失败，请重试") }
@@ -219,7 +225,8 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
 
     fun requestDelete(node: CategoryNode) {
         val currentTree = uiState.value.tree
-        val subtreeSize = currentTree.subtreeIds(node.category.id).size
+        val ids = currentTree.subtreeIds(node.category.id).toSet()
+        val subtreeSize = ids.size
         if (subtreeSize > 0 && subtreeSize == currentTree.flatten().size) {
             // 只剩这一个分类：提前拦住，避免用户确认后才发现删不掉。
             transient.update { it.copy(message = "至少保留一个分类，才能继续记录") }
@@ -228,6 +235,9 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
         viewModelScope.launch {
             try {
                 val count = repository.countEventsInSubtree(node.category.id)
+                val plans = repository.categoryPlans.first().count { it.categoryId in ids }
+                val guesses = repository.guesses.first().count { it.categoryId in ids }
+                val wishes = repository.wishes.first().count { it.categoryId in ids }
                 val tree = uiState.value.tree
                 val parentId = node.category.parentId?.takeIf { tree.find(it) != null }
                 transient.update {
@@ -235,6 +245,9 @@ class CategoryManageViewModel(private val repository: TimeLogRepository) : ViewM
                         pendingDelete = PendingCategoryDelete(
                             node = node,
                             eventCount = count,
+                            planCount = plans,
+                            guessCount = guesses,
+                            wishCount = wishes,
                             moveTargetId = parentId,
                             moveTargetName = parentId?.let { id -> tree.find(id)?.category?.name },
                         ),

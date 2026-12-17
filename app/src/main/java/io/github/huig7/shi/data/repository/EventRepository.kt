@@ -8,7 +8,6 @@ import io.github.huig7.shi.domain.OverlapPlan
 import io.github.huig7.shi.domain.model.Event
 import io.github.huig7.shi.domain.resolveOverlap
 import java.util.UUID
-import kotlinx.coroutines.flow.map
 
 internal class EventRepository(private val database: AppDatabase, private val revision: java.util.concurrent.atomic.AtomicLong) {
     private val eventDao = database.eventDao()
@@ -38,7 +37,7 @@ internal class EventRepository(private val database: AppDatabase, private val re
         val after = mutableListOf<EventEntity>()
         suspend fun result(savedId: Long): SaveEventResult.Saved {
             after += checkNotNull(eventDao.getById(savedId))
-            return SaveEventResult.Saved(savedId, UndoSave(before, after, revision.get()))
+            return SaveEventResult.Saved(savedId, UndoSave(before, after, revision.incrementAndGet()))
         }
         if (original != null) {
             before += original
@@ -128,36 +127,13 @@ internal class EventRepository(private val database: AppDatabase, private val re
         val now = System.currentTimeMillis()
         val changed = listOf(a.copy(endAt = time, updatedAt = now), b.copy(startAt = time, updatedAt = now))
         changed.forEach { eventDao.update(it) }
-        UndoSave(rows, changed, revision.get())
+        UndoSave(rows, changed, revision.incrementAndGet())
     }
 
-    suspend fun deleteEvent(id: Long) {
+    suspend fun deleteEvent(id: Long): UndoSave? = database.withTransaction {
+        val original = eventDao.getById(id) ?: return@withTransaction null
         eventDao.deleteById(id)
-    }
-
-    /**
-     * 撤销删除：按新 id 重新插入同一条记录。
-     *
-     * 不重新走重叠裁剪，撤销只应该把用户刚删的那一条原样放回去。
-     * 分类若在删除记录之后也被删掉，已经没有「未分类」可以兜底，返回 false 由界面提示撤销失败。
-     */
-    suspend fun restoreEvent(event: Event): Boolean = database.withTransaction {
-        val categoryId = event.categoryId.takeIf { categoryDao.getById(it) != null }
-            ?: return@withTransaction false
-        if (event.uuid.isNotBlank() && eventDao.getByUuid(event.uuid) != null) return@withTransaction false
-        val now = System.currentTimeMillis()
-        eventDao.insert(
-            EventEntity(
-                note = event.note.cleanNote(),
-                startAt = event.startAt,
-                endAt = event.endAt.coerceAtLeast(event.startAt + 60_000L),
-                categoryId = categoryId,
-                createdAt = event.createdAt,
-                updatedAt = now,
-                uuid = event.uuid.ifBlank { UUID.randomUUID().toString() },
-            ),
-        )
-        true
+        UndoSave(listOf(original), emptyList(), revision.incrementAndGet())
     }
 
     private fun String?.cleanNote(): String? = this?.trim()?.ifEmpty { null }
@@ -169,6 +145,7 @@ internal class EventRepository(private val database: AppDatabase, private val re
         if (change.before.any { categoryDao.getById(it.categoryId) == null }) return@withTransaction false
         change.after.forEach { eventDao.deleteById(it.id) }
         change.before.forEach { eventDao.insert(it) }
+        revision.incrementAndGet()
         true
     }
 

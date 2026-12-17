@@ -1,30 +1,33 @@
 # 时 · Shi
 
-> 纯本地、无账号、无联网权限的 Android 时间记录器：用时间块和多层环图记录、复盘一天。
+> 记下你想记的时间。一个留得住空白的 Android 时间记录器，纯本地，无需账号，无联网权限。
 
-[![Release](https://img.shields.io/badge/release-0.7.0-2F5D50)](https://github.com/7huig/Shi/releases/tag/v0.7.0)
+[![Release](https://img.shields.io/badge/release-1.0.0-2F5D50)](https://github.com/7huig/Shi/releases/tag/v1.0.0)
 [![Android CI](https://github.com/7huig/Shi/actions/workflows/android.yml/badge.svg)](https://github.com/7huig/Shi/actions/workflows/android.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![minSdk 29](https://img.shields.io/badge/Android-10%2B-brightgreen.svg)](https://developer.android.com/about/versions/android-10)
 
-**[下载 Shi 0.7.0 APK](https://github.com/7huig/Shi/releases/download/v0.7.0/Shi-0.7.0.apk)** · Android 10+ · 约 3.3 MB · 无广告
+**[下载 Shi 1.0.0 APK](https://github.com/7huig/Shi/releases/download/v1.0.0/Shi-1.0.0.apk)** · Android 10+ · 约 3.2 MB · 无广告
 
 [全部版本与校验值](https://github.com/7huig/Shi/releases) · [English Quick Start](#english-quick-start) · [验收与 FAQ](docs/QA.md) · [分类计划说明](docs/plan-reminders.md)
 
 > 数据只保存在本机。**卸载或清除应用数据会删除记录，请先导出 JSON 备份。**
 
-## 0.7.0 更新
+## 🎉 「时」的第一个正式版
 
-与 0.6.0 相比，应用名从「時」改为「时」，换用绿色主题和新图标。底部可以直接切换「记录」「统计」「计划」。
+傍晚去桥上看了四十分钟落日。第二天，画分镜时，忽然知道短片的天空该是什么颜色了。
 
-- **记录**　全屏选择分类和时间。拖动时间条两端调整起止时间，新建时把右端拖到底就是现在。侧滑可退出，有未保存的修改时会先确认。
-- **日期与提醒**　首页固定显示日期，今天和昨天直接标明，更早的日期显示星期。各页使用同一套日历。新到点的提醒会自动滚入视野，不打断查看每日时长。
-- **搜索**　打开就能按时间倒序浏览全部记录。日期筛选与统计一致，可选日、周、月、年或自定义范围，也可一键回到当前周期。
-- **计划**　点分类行设置计划，点行尾菜单管理分类。可以为分类选择图标，让子分类沿用上级图标，或隐藏图标。
-- **每日到账**　金色硬币换成了玉质「时」币，提示结束后落入右下角的加号。
-- **备份**　新版备份包含分类图标，格式从 7 升至 8。可导入旧备份，0.6.0 无法读取新版备份。建议保留升级前的备份。
+打开「时」，你可以看见这周散了三次步，一共 95 分钟。点一下环图里的「散步」，再点「查看这 3 条记录」，就能找到昨天写下的那句「去桥上看落日」。
 
-[开发进度与交接](docs/PROGRESS.md) · [版本差异](https://github.com/7huig/Shi/compare/v0.6.0...v0.7.0)
+这是为 1.0 准备的演示故事。你也可以从今天刚做完的一件小事开始。忘了计时，回来点一下时间轴上的虚线就能补记。没想记的地方，留白就好。
+
+| 选中本周的散步 | 找到那条备注 | 打开年度报告 |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/week-1.webp" width="230" alt="周统计中选中三次散步"> | <img src="docs/screenshots/walks-1.webp" width="230" alt="同一周的三条散步记录"> | <img src="docs/screenshots/year-1.webp" width="230" alt="用虚构数据生成的年度报告"> |
+
+临近年底，从右上角「⋮」打开**年度报告**，看看这一年反复回到你生活里的小事，再给明年的自己留一个心愿。报告在本机生成，分享摘要不含备注。
+
+1.0.0 还改进了连续撤销、跨夜时长、备份合并和删除确认，移除了每日到账动画。[完整发布介绍](docs/upgrade-1.0.md) · [开发进度与交接](docs/PROGRESS.md) · [版本差异](https://github.com/7huig/Shi/compare/v0.7.0...v1.0.0)
 
 ## 记录一天，也看清一天
 
@@ -67,13 +70,13 @@
 
 | 项目 | 版本 / 取值 |
 | --- | --- |
-| 应用版本 | 0.7.0（versionCode 21） |
+| 应用版本 | 1.0.0（versionCode 22） |
 | Android | minSdk 29 · targetSdk 36 · compileSdk 36 |
 | 语言与工具 | Kotlin 2.2.10 · Gradle 9.1.0 · AGP 9.0.1 · JDK 17 |
 | UI | Jetpack Compose（BOM 2025.08.01）· Material 3 |
 | 数据 | Room 2.7.2（数据库 v15）· Coroutines 1.10.2 |
 | 架构 | MVVM + 单向数据流，纯函数 domain 层 |
-| 验证 | 255 个 JVM 单元测试（含 Room 迁移、分类计划、24 周热力图、搜索筛选与 JSON 备份编解码）· CI test / lint / assembleDebug / assembleRelease · Pixel 6 API 31 手动验收 |
+| 验证 | 266 个 JVM 单元测试（含 Room 迁移、分类计划、24 周热力图、搜索筛选与 JSON 备份编解码）· CI test / lint / assembleDebug / assembleRelease · Android 12 模拟器回归 |
 
 ## 从源码构建
 
@@ -113,7 +116,7 @@ app/src/main/java/io/github/huig7/shi/
 └── util/DateTimeFormat.kt
 app/src/test/java/io/github/huig7/shi/          # JVM 单元测试（domain / 备份 / 迁移 / 分类与搜索）
 app/schemas/                                    # Room 导出的 schema JSON，迁移测试据此校验
-design/material/                    # 交互预览与玉币资源生成脚本
+design/material/                    # 交互预览
 githooks/                           # pre-commit：拦截超过 20 KiB 的代码文件
 ```
 
@@ -129,11 +132,11 @@ githooks/                           # pre-commit：拦截超过 20 KiB 的代码
 
 **Shi (时)** is a local-only Android time logger with a continuous block timeline and interactive multi-ring statistics. No account, ads, network permission, or cloud sync.
 
-**[Download Shi 0.7.0 APK](https://github.com/7huig/Shi/releases/download/v0.7.0/Shi-0.7.0.apk)** · Android 10+ · [Release notes & checksum](https://github.com/7huig/Shi/releases/tag/v0.7.0)
+**[Download Shi 1.0.0 APK](https://github.com/7huig/Shi/releases/download/v1.0.0/Shi-1.0.0.apk)** · Android 10+ · [Release notes & checksum](https://github.com/7huig/Shi/releases/tag/v1.0.0)
 
 - Long-press a shared time boundary and drag to adjust both records, even across midnight. You can also estimate a duration before starting and compare it with actual time when saving.
-- Open the annual report from the menu. Daily arrival animations and sound can be controlled separately.
-- Explore day / week / month / year / custom windows, select ring segments, and drill into categories.
+- Open the annual report from the menu.
+- Explore day / week / month / year / custom windows, then select a ring segment to open the matching records for that period and category.
 - Set daily minimums or limits, fixed times and recurring intervals. See how long it has been since an activity. Reminders stay in the app. Optional heatmaps cover the last 24 weeks.
 - Export JSON before uninstalling or switching devices; local data is erased with app data.
 

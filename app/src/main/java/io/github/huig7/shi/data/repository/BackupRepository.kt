@@ -14,6 +14,8 @@ import io.github.huig7.shi.data.local.GuessRow
 import io.github.huig7.shi.data.local.WishRow
 import kotlinx.coroutines.flow.first
 
+data class RestoreCounts(val inserted: Int, val skippedPlans: Int)
+
 internal class BackupRepository(private val database: AppDatabase, private val revision: java.util.concurrent.atomic.AtomicLong) {
     private val eventDao = database.eventDao()
     private val categoryDao = database.categoryDao()
@@ -44,19 +46,18 @@ internal class BackupRepository(private val database: AppDatabase, private val r
         validateSnapshot(snapshot)
         val previousCount = if (mode == ImportMode.MERGE) eventDao.count() else 0
         if (mode == ImportMode.REPLACE) beforeReplace?.invoke()
-        when (mode) {
+        val plansWritten = when (mode) {
             ImportMode.REPLACE -> restoreReplace(snapshot)
             ImportMode.MERGE -> {
                 val previous = database.budget()
-                restoreMerge(snapshot)
-                database.checkBudget(previous)
+                restoreMerge(snapshot).also { database.checkBudget(previous) }
             }
         }
         revision.incrementAndGet()
-        eventDao.count() - previousCount
+        RestoreCounts(eventDao.count() - previousCount, snapshot.plans.size - plansWritten)
     }
 
-    private suspend fun restoreReplace(snapshot: LedgerSnapshot) {
+    private suspend fun restoreReplace(snapshot: LedgerSnapshot): Int {
         eventDao.deleteAll()
         plans.deleteAll()
         categoryDao.deleteAll()
@@ -84,11 +85,37 @@ internal class BackupRepository(private val database: AppDatabase, private val r
         }
         insertImportedEvents(snapshot.events, idMap, skipExisting = false)
         restoreReview(snapshot, idMap)
-        plans.restore(snapshot.plans, idMap, overwrite = true)
+        return plans.restore(snapshot.plans, idMap, overwrite = true)
     }
 
-    private suspend fun restoreMerge(snapshot: LedgerSnapshot) {
+    suspend fun mergeConflict(snapshot: LedgerSnapshot): String? =
+        mergeConflict(snapshot, categoryDao.getAll())
+
+    // 旧备份可以有同名兄弟节点。比较整条路径，避免把不同父级下的同名分类误报为冲突。
+    private fun mergeConflict(snapshot: LedgerSnapshot, local: List<CategoryEntity>): String? {
+        fun paths(rows: List<ExportedCategory>): List<List<String>> {
+            val byId = rows.associateBy { it.id }
+            return rows.map { row ->
+                generateSequence(row) { it.parentId?.let(byId::get) }
+                    .map { it.name.trim() }.toList().asReversed()
+            }
+        }
+        val incoming = paths(snapshot.categories).groupingBy { it }.eachCount()
+        val existing = paths(local.map { it.toExport() }).groupingBy { it }.eachCount()
+        for ((path, count) in incoming) {
+            val location = when {
+                count > 1 -> "备份"
+                (existing[path] ?: 0) > 1 -> "本机"
+                else -> continue
+            }
+            return "${location}中有多个「${path.joinToString(" / ")}」。请先在${if (location == "备份") "原设备" else "本机"}修改重名分类，再合并。"
+        }
+        return null
+    }
+
+    private suspend fun restoreMerge(snapshot: LedgerSnapshot): Int {
         val existing = categoryDao.getAll().toMutableList()
+        mergeConflict(snapshot, existing)?.let { throw IllegalArgumentException(it) }
         val usedCategoryIds = snapshot.events.mapTo(HashSet()) { it.categoryId }
         snapshot.guesses.mapTo(usedCategoryIds) { it.categoryId }
         snapshot.wishes.mapTo(usedCategoryIds) { it.categoryId }
@@ -130,9 +157,9 @@ internal class BackupRepository(private val database: AppDatabase, private val r
             }
         }
         insertImportedEvents(snapshot.events, idMap, skipExisting = true)
-        // 合并导入不覆盖本机已有的计划；只给新导入的分类补上备份里的计划。
+        // 合并只补上缺少的计划，已有计划以本机为准。
         restoreReview(snapshot, idMap)
-        plans.restore(snapshot.plans, idMap, overwrite = false)
+        return plans.restore(snapshot.plans, idMap, overwrite = false)
     }
 
     private suspend fun insertImportedEvents(

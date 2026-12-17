@@ -124,10 +124,10 @@ class RecordRegressionTest {
     @Test fun undoDeleteThenMergeKeepsIdentity() = runBlocking {
         val original = seed()
         val backup = repo.snapshot()
-        repo.deleteEvent(original.id)
-        assertTrue(repo.restoreEvent(original))
-        assertFalse(repo.restoreEvent(original))
-        assertEquals(0, repo.restore(backup, ImportMode.MERGE))
+        val deletion = repo.deleteEvent(original.id)!!
+        assertTrue(repo.undo(deletion))
+        assertFalse(repo.undo(deletion))
+        assertEquals(0, repo.restore(backup, ImportMode.MERGE).inserted)
         assertEquals(original.uuid, repo.snapshot().events.single().uuid)
     }
 
@@ -195,6 +195,7 @@ class RecordRegressionTest {
         val page = repo.search(SearchFilter(from = 60 * minute, until = 70 * minute, longest = true, limit = 1)).first()
         assertEquals(2, page.totals.count)
         assertEquals(69 * minute, page.totals.millis)
+        assertEquals(10 * minute, page.totals.withinMillis)
         assertEquals(first.id, page.events.single().event.id)
         assertEquals(1, repo.range(61 * minute, 70 * minute).first().size)
     }
@@ -206,12 +207,12 @@ class RecordRegressionTest {
         val large = initial.copy(events = List(10000) { index ->
             event.copy(startAt = index * minute, endAt = (index + 1) * minute, uuid = "batch-$index")
         })
-        assertEquals(10000, repo.restore(large, ImportMode.REPLACE))
+        assertEquals(10000, repo.restore(large, ImportMode.REPLACE).inserted)
         val out = StringWriter()
         repo.export(out)
         val saved = BackupStream.read(out.toString().reader())
         assertEquals(large.events, saved.events)
-        assertEquals(0, repo.restore(saved, ImportMode.MERGE))
+        assertEquals(0, repo.restore(saved, ImportMode.MERGE).inserted)
         val page = repo.search(SearchFilter(query = "备注")).first()
         assertEquals(10000, page.totals.count)
         assertEquals(60, page.events.size)
@@ -239,6 +240,90 @@ class RecordRegressionTest {
             original.categoryId, OverlapPlan())
         assertFalse(repo.undo(first.undo!!))
         assertEquals("second", repo.getEvent(original.id)!!.note)
+    }
+
+    @Test fun onlyLatestSaveCanBeUndoneEvenIfItDidNotEditTheFirstRow() = runBlocking {
+        val a = seed()
+        val shorten = repo.saveEventResolved(a.id, null, a.startAt, 31 * minute, a.categoryId,
+            OverlapPlan()) as SaveEventResult.Saved
+        val refill = repo.saveEventResolved(null, null, 31 * minute, a.endAt, a.categoryId,
+            OverlapPlan()) as SaveEventResult.Saved
+        assertFalse(repo.canUndo(shorten.undo!!))
+        assertFalse(repo.undo(shorten.undo))
+        assertEquals(60 * minute, repo.search(SearchFilter()).first().totals.millis)
+        assertTrue(repo.undo(refill.undo!!))
+        assertEquals(31 * minute, repo.getEvent(a.id)?.endAt)
+        assertFalse(repo.undo(shorten.undo))
+    }
+
+    @Test fun replacementCannotReviveDeletedRecordUnderReusedCategoryId() = runBlocking {
+        val a = seed()
+        val deleted = repo.deleteEvent(a.id)!!
+        val snapshot = repo.snapshot()
+        repo.restore(snapshot.copy(categories = listOf(snapshot.categories.single().copy(name = "运动"))),
+            ImportMode.REPLACE)
+        assertFalse(repo.undo(deleted))
+        assertTrue(repo.snapshot().events.isEmpty())
+    }
+
+    @Test fun legacyDuplicatesBlockAmbiguousMergeButAllowExactRestore() = runBlocking {
+        val a = seed()
+        val original = repo.snapshot()
+        val node = original.categories.single()
+        val event = original.events.single()
+        fun goal(id: Long, minutes: Int) = ExportedCategoryPlan(id, false, minutes, emptyList(), 0, null, 0)
+        val legacy = original.copy(
+            categories = listOf(node, node.copy(id = 42, name = " 工作 ")),
+            events = listOf(event, event.copy(categoryId = 42, uuid = "second")),
+            plans = listOf(goal(a.categoryId, 15), goal(42, 35)),
+        )
+        assertTrue(repo.mergeConflict(legacy)!!.contains("备份"))
+        assertTrue(runCatching { repo.restore(legacy, ImportMode.MERGE) }.isFailure)
+        assertEquals(original.events, repo.snapshot().events)
+        repo.restore(legacy, ImportMode.REPLACE)
+        assertEquals(setOf(15, 35), repo.snapshot().plans.map { it.dailyGoalMinutes }.toSet())
+        assertEquals(2, repo.snapshot().events.map { it.categoryId }.distinct().size)
+        assertTrue(repo.mergeConflict(original)!!.contains("本机"))
+        assertTrue(runCatching { repo.restore(original, ImportMode.MERGE) }.isFailure)
+        repo.updateCategory(42, "运动", 10, null)
+        assertNull(repo.mergeConflict(original))
+        assertEquals(0, repo.restore(original, ImportMode.MERGE).inserted)
+    }
+
+    @Test fun mergeReportsSkippedPlansAndPreservesLocalGoal() = runBlocking {
+        val event = seed()
+        val plan = ExportedCategoryPlan(event.categoryId, false, 15, emptyList(), 0, null, 0)
+        val copy = repo.snapshot().copy(plans = listOf(plan))
+        val restore = io.github.huig7.shi.domain.usecase.RestoreBackupUseCase(repo)
+        assertEquals(0, restore(copy, ImportMode.MERGE) {}.skippedPlans)
+        val changed = copy.copy(plans = listOf(plan.copy(dailyGoalMinutes = 35)))
+        val result = restore(changed, ImportMode.MERGE) {}
+        assertEquals(1, result.skippedPlans)
+        assertEquals(1, result.skipped)
+        assertEquals(0, result.inserted)
+        assertEquals(15, repo.snapshot().plans.single().dailyGoalMinutes)
+    }
+
+    @Test fun namesAreUniqueAmongSiblingsButCanRepeatAcrossParents() = runBlocking {
+        val a = repo.createCategory("甲", null, 10)
+        val b = repo.createCategory("乙", null, 20)
+        val child = repo.createCategory("阅读", a, 10)
+        val other = repo.createCategory("阅读", b, 10)
+        repo.archive(child, true)
+        assertTrue(runCatching { repo.createCategory(" 阅读 ", a, 20) }.isFailure)
+        assertTrue(runCatching { repo.updateCategory(other, "阅读", 10, a) }.isFailure)
+        assertNull(repo.mergeConflict(repo.snapshot()))
+    }
+
+    @Test fun overnightSearchSeparatesFullAndDailyTotals() = runBlocking {
+        val id = repo.createCategory("阅读", null, 10)
+        val midnight = 1440 * minute
+        repo.saveEventResolved(null, null, midnight - 30 * minute, midnight + 30 * minute, id, OverlapPlan())
+        val full = repo.search(SearchFilter()).first().totals
+        assertEquals(60 * minute, full.withinMillis)
+        val day = repo.search(SearchFilter(from = midnight, until = 2 * midnight)).first().totals
+        assertEquals(60 * minute, day.millis)
+        assertEquals(30 * minute, day.withinMillis)
     }
 
     @Test fun crossingMidnightIsAtomicAndReversible() = runBlocking {

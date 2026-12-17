@@ -60,8 +60,10 @@ internal fun RecordTimes(
                 ClockColumn(Modifier.weight(1f), "结束", endAt, endDate, endTime, compact)
             }
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(31.dp))
+                if (LocalDensity.current.fontScale <= 1.2f) {
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(31.dp))
+                }
                 Text(duration.orEmpty(), Modifier.weight(1f), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }

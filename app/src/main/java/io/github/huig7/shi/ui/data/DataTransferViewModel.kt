@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 data class DataTransferState(
     val preview: LedgerSnapshot? = null,
     val span: String = "",
+    val mergeConflict: String? = null,
     val busy: Boolean = false,
     val message: String? = null,
     val isError: Boolean = false,
@@ -73,7 +74,7 @@ class DataTransferViewModel(
             val end = snapshot.events.maxOf { it.endAt }
             DateTimeFormat.isoDate(start) + " 至 " + DateTimeFormat.isoDate(end)
         }
-        DataTransferState(preview = snapshot, span = span)
+        DataTransferState(preview = snapshot, span = span, mergeConflict = repository.mergeConflict(snapshot))
     }
 
     fun dismiss() { if (!_state.value.busy) _state.value = DataTransferState() }
@@ -84,7 +85,8 @@ class DataTransferViewModel(
             val restore = io.github.huig7.shi.domain.usecase.RestoreBackupUseCase(repository)
             val result = restore(snapshot, mode) { AutomaticBackup.retainCurrent(context, repository) }
             if (mode == ImportMode.REPLACE) withContext(Dispatchers.Main.immediate) { onReplaced() }
-            DataTransferState(message = "写入 ${result.inserted} 条，跳过 ${result.skipped} 条，失败 0 条")
+            val plans = if (snapshot.plans.isEmpty()) "" else "。未采用的备份计划 ${result.skippedPlans} 个"
+            DataTransferState(message = "记录写入 ${result.inserted} 条，跳过 ${result.skipped} 条，失败 0 条$plans")
         }
     }
 

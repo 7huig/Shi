@@ -274,7 +274,7 @@ private val yearFormatter = DateTimeFormatter.ofPattern("yyyy年", Locale.SIMPLI
  * 范围导航条上的文案。
  *
  * - DAY：同年「11月1日 周日」，跨年「2025年11月1日 周日」，今天和昨天以相对日期替代星期
- * - WEEK / CUSTOM：同日历年「10月1日 – 10月15日」，跨年两端都带年份
+ * - WEEK / CUSTOM：同月「10月1–15日」，跨年两端都带年份
  * - MONTH：「2026年11月」
  * - YEAR：「2026年」
  */
@@ -308,7 +308,9 @@ private fun crumbPath(tree: CategoryTree, categoryId: Long?): List<StatisticsCru
 }
 
 private fun rangeLabel(start: LocalDate, end: LocalDate): String =
-    if (start.year == end.year) {
+    if (start.year == end.year && start.month == end.month) {
+        if (start == end) DateTimeFormat.monthDay(start) else "${start.monthValue}月${start.dayOfMonth}–${end.dayOfMonth}日"
+    } else if (start.year == end.year) {
         "${start.monthValue}月${start.dayOfMonth}日 – ${end.monthValue}月${end.dayOfMonth}日"
     } else {
         "${start.year}年${start.monthValue}月${start.dayOfMonth}日 – " +

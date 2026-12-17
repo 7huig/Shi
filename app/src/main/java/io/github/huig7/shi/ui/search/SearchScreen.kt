@@ -47,6 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,15 +85,17 @@ fun SearchScreen(
     val zone = DateTimeFormat.zone()
     val first = window?.let { StatsWindows.dateOf(it.startAt, zone) } ?: today.minusDays(6)
     val last = window?.let { StatsWindows.dateOf(it.endAt - 1, zone) } ?: today
-    val tree by viewModel.categoryTree.collectAsStateWithLifecycle()
+    // 首次订阅还没拿到分类树时，不要把统计页传来的分类当成已删除。
+    val loadedTree by viewModel.categoryTree.collectAsStateWithLifecycle(initialValue = null)
+    val tree = loadedTree ?: CategoryTree()
     val selectedCategoryId = filter.category
     val focusManager = LocalFocusManager.current
     var showCategoryFilter by rememberSaveable { mutableStateOf(false) }
 
     // 分类在别处被删除后，筛选条件自动回到「全部分类」，避免停留在永远为空的结果。
-    LaunchedEffect(tree, selectedCategoryId) {
+    LaunchedEffect(loadedTree, selectedCategoryId) {
         val selected = selectedCategoryId
-        if (selected != null && tree.find(selected) == null) {
+        if (loadedTree != null && selected != null && tree.find(selected) == null) {
             viewModel.onCategorySelected(null)
         }
     }
@@ -194,7 +199,8 @@ private fun SearchFilterBar(
             modifier = Modifier.weight(1f, fill = false),
             label = {
                 Text(
-                    text = selectedPath ?: "全部分类",
+                    text = selectedPath ?: if (LocalDensity.current.fontScale > 1.2f) "分类" else "全部分类",
+                    modifier = Modifier.semantics { contentDescription = selectedPath ?: "全部分类" },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -60,6 +60,10 @@ internal fun CategoryEditorDialog(
     var showColors by rememberSaveable(editor.id) { mutableStateOf(false) }
     val parentName = editor.parentId?.let { tree.find(it)?.category?.name }
     val editing = editor.id != null
+    val original = editor.id?.let(tree::find)?.category
+    val changed = original == null || original.parentId != editor.parentId || original.name != editor.name.trim()
+    val siblings = if (editor.parentId == null) tree.roots else tree.find(editor.parentId)?.children.orEmpty()
+    val duplicate = changed && siblings.any { it.category.id != editor.id && it.category.name.trim() == editor.name.trim() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -113,6 +117,10 @@ internal fun CategoryEditorDialog(
                 OutlinedTextField(
                     value = editor.name,
                     onValueChange = onNameChange,
+                    isError = duplicate,
+                    supportingText = if (duplicate) {
+                        { Text("同级已有这个名称，请检查已归档分类或换个名称") }
+                    } else null,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("分类名称") },
                     singleLine = true,
@@ -154,7 +162,7 @@ internal fun CategoryEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = onSave,
-                enabled = editor.name.isNotBlank(),
+                enabled = editor.name.isNotBlank() && !duplicate,
             ) {
                 Text("保存")
             }
@@ -225,6 +233,7 @@ internal fun CategoryDeleteDialog(
     pending: PendingCategoryDelete,
     tree: CategoryTree,
     onDismiss: () -> Unit,
+    onArchive: () -> Unit,
     onConfirm: () -> Unit,
     onMoveEvents: (Long) -> Unit,
 ) {
@@ -282,12 +291,23 @@ internal fun CategoryDeleteDialog(
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "删除分类本身无法撤销。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val affected = buildList {
+                    if (pending.planCount > 0) add("${pending.planCount} 个计划")
+                    if (pending.guessCount > 0) add("${pending.guessCount} 条周回顾")
+                    if (pending.wishCount > 0) add("${pending.wishCount} 个年度心愿")
+                }
+                if (affected.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    val prefix = if (pending.eventCount > 0) "即使保留记录，" else ""
+                    Text(
+                        text = prefix + affected.joinToString("、") + "也会被删除，无法撤销。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (!pending.node.category.archived) {
+                    TextButton(onClick = onArchive) { Text("归档并保留数据") }
+                }
             }
         },
         confirmButton = {

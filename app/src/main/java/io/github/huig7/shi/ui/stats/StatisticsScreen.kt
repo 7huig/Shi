@@ -25,15 +25,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.huig7.shi.domain.StatsMode
+import io.github.huig7.shi.domain.StatsWindow
 import io.github.huig7.shi.ui.common.DateRangePickerSheet
 import io.github.huig7.shi.ui.theme.FallGreen
 import io.github.huig7.shi.ui.theme.FallGreenDark
@@ -64,15 +67,14 @@ fun StatisticsScreen(
     onCategoryDrilled: (Long) -> Unit,
     onDrillUp: () -> Unit,
     onCrumbSelected: (Int) -> Unit,
+    onViewRecords: (StatsWindow, Long) -> Unit,
 ) {
     val summary = state.summary
-    val scroll = rememberScrollState()
-    androidx.compose.runtime.LaunchedEffect(state.window, todayRequest) {
-        scroll.scrollTo(0)
-    }
+    // 同一窗口从搜索返回时恢复位置，仅切换周期或主动回到今天时重置。
+    val scroll = key(state.window, todayRequest) { rememberScrollState() }
     var showRangePicker by remember { mutableStateOf(false) }
     // 窗口或下钻层级改变时立即回到总览；普通数据刷新保留当前选中。
-    var selectedRingPath by remember(state.window, state.focusPath) {
+    var selectedRingPath by rememberSaveable(state.window, state.focusPath.map { it.categoryId }) {
         mutableStateOf<List<Long>?>(null)
     }
 
@@ -124,6 +126,7 @@ fun StatisticsScreen(
                     summary = summary,
                     segments = segments,
                     selectedSegment = selectedSegment,
+                    onViewRecords = { categoryId -> onViewRecords(summary.window, categoryId) },
                     onSegmentSelected = { path ->
                         selectedRingPath = if (selectedRingPath == path) null else path
                     },
@@ -237,14 +240,12 @@ internal fun RangeNav(
         ) {
             Text(
                 text = label,
-                // 让长日期先让位给右侧按钮：否则自定义区间的长文案会把「修改 / 今天」挤成竖排。
+                // 允许跨月、跨年日期折行，避免大字号时省略结束日期。
                 modifier = Modifier.weight(1f, fill = false),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
             if (mode == StatsMode.CUSTOM) {
                 TextButton(

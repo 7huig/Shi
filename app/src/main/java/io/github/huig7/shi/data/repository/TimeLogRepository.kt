@@ -9,7 +9,6 @@ import io.github.huig7.shi.domain.model.YearWish
 import io.github.huig7.shi.data.local.entity.EventEntity
 import io.github.huig7.shi.domain.OverlapPlan
 import io.github.huig7.shi.domain.model.CategoryTree
-import io.github.huig7.shi.domain.model.Event
 import io.github.huig7.shi.domain.model.ImportMode
 import io.github.huig7.shi.domain.model.LedgerSnapshot
 import io.github.huig7.shi.domain.model.TimelineEvent
@@ -89,7 +88,7 @@ class TimeLogRepository(private val database: AppDatabase, private val scope: Co
     ) = events.saveEventResolved(id, note, startAt, endAt, categoryId, plan)
     suspend fun moveBoundary(pair: SharedBoundary, time: Long) = events.moveBoundary(pair, time)
     suspend fun deleteEvent(id: Long) = events.deleteEvent(id)
-    suspend fun restoreEvent(event: Event) = events.restoreEvent(event)
+    fun canUndo(change: UndoSave) = revision.get() == change.revision
     suspend fun undo(change: UndoSave) = events.undo(change)
     suspend fun createCategory(name: String, parentId: Long?, colorHex: Long, iconKey: String = "") =
         groups.createCategory(name, parentId, colorHex, iconKey)
@@ -107,6 +106,7 @@ class TimeLogRepository(private val database: AppDatabase, private val scope: Co
         moveEventsToId: Long? = null,
     ) = groups.deleteCategory(categoryId, moveEventsToId)
     suspend fun archive(id: Long, value: Boolean) = groups.archive(id, value)
+    suspend fun mergeConflict(snapshot: LedgerSnapshot) = backups.mergeConflict(snapshot)
     suspend fun snapshot() = backups.snapshot()
     suspend fun restore(snapshot: LedgerSnapshot, mode: ImportMode, beforeReplace: (suspend () -> Unit)? = null) = backups.restore(snapshot, mode, beforeReplace)
     suspend fun export(writer: java.io.Writer, digest: java.security.MessageDigest? = null) = backups.export(writer, digest)

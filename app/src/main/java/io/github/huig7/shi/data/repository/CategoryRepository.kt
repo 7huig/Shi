@@ -12,9 +12,10 @@ import kotlinx.coroutines.flow.map
 internal class CategoryRepository(private val database: AppDatabase) {
     private val eventDao = database.eventDao()
     private val categoryDao = database.categoryDao()
-    suspend fun createCategory(name: String, parentId: Long?, colorHex: Long, iconKey: String): Long {
+    suspend fun createCategory(name: String, parentId: Long?, colorHex: Long, iconKey: String): Long = database.withTransaction {
+        checkName(name, parentId)
         val order = categoryDao.maxSortOrder(parentId) + 1
-        return categoryDao.insert(
+        categoryDao.insert(
             CategoryEntity(
                 name = name.trim(),
                 parentId = parentId,
@@ -23,6 +24,12 @@ internal class CategoryRepository(private val database: AppDatabase) {
                 iconKey = iconKey,
             ),
         )
+    }
+
+    private suspend fun checkName(name: String, parentId: Long?, id: Long? = null) {
+        require(categoryDao.getSiblings(parentId).none { it.id != id && it.name.trim() == name.trim() }) {
+            "同级已有这个名称，请换一个名称（含已归档分类）"
+        }
     }
 
     /**
@@ -47,6 +54,9 @@ internal class CategoryRepository(private val database: AppDatabase) {
             }
         }
         val existing = categoryDao.getById(id) ?: return@withTransaction ReparentCheck.NotFound
+        if (existing.parentId != parentId || name.trim() != existing.name.trim()) {
+            checkName(name, parentId, id)
+        }
         val updated = if (parentId == existing.parentId) {
             existing.copy(name = name.trim(), colorHex = colorHex, iconKey = iconKey)
         } else {

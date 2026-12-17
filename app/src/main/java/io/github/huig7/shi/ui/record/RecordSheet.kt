@@ -252,6 +252,7 @@ fun RecordSheet(
     // 保存时如果会整段盖掉已有记录，先让用户确认；同时预览裁剪和拆分。
     if (state.pendingOverwrite.isNotEmpty()) {
         OverlapConfirmDialog(
+            categoryPath = state.tree::pathOf,
             plan = state.pendingPlan ?: return,
             isSaving = state.isSaving,
             errorMessage = state.errorMessage,

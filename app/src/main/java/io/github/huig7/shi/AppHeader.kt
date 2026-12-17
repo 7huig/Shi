@@ -1,8 +1,5 @@
 package io.github.huig7.shi
 
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,7 +54,6 @@ internal fun AppHeader(
     onSearch: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenAnnual: () -> Unit,
-    onArrival: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var menuExpanded by remember { mutableStateOf(false) }
@@ -114,13 +110,6 @@ internal fun AppHeader(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("每日到账") },
-                    onClick = {
-                        menuExpanded = false
-                        onArrival()
-                    },
-                )
-                DropdownMenuItem(
                     text = { Text("数据备份") },
                     onClick = {
                         menuExpanded = false
@@ -133,7 +122,7 @@ internal fun AppHeader(
 }
 
 @Composable
-internal fun BottomTabs(page: Int, select: (Int) -> Unit, create: () -> Unit, onButtonBounds: (Rect) -> Unit) {
+internal fun BottomTabs(page: Int, select: (Int) -> Unit, create: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +141,7 @@ internal fun BottomTabs(page: Int, select: (Int) -> Unit, create: () -> Unit, on
             }
             Spacer(Modifier.width(12.dp))
             FilledIconButton(onClick = create, shape = CircleShape,
-                modifier = Modifier.size(56.dp).onGloballyPositioned { onButtonBounds(it.boundsInRoot()) }.semantics { contentDescription = "记录这段时间" }) {
+                modifier = Modifier.size(56.dp).semantics { contentDescription = "记录这段时间" }) {
                 Symbol("add", 30.dp)
             }
         }

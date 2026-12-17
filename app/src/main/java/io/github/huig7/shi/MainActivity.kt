@@ -29,7 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import androidx.compose.runtime.setValue
@@ -119,7 +121,6 @@ private fun TimeLogApp(repository: TimeLogRepository) {
         repository.clock.map { DateTimeFormat.toLocalDateTime(it).toLocalDate() }
     }.collectAsStateWithLifecycle(initialValue = LocalDate.now())
     var date by rememberSaveable { mutableStateOf(today) }
-    var buttonBounds by remember { mutableStateOf(Rect.Zero) }
     val tabs = rememberSaveableStateHolder()
     var showDate by rememberSaveable { mutableStateOf(false) }
     val planState by planViewModel.uiState.collectAsStateWithLifecycle()
@@ -133,7 +134,6 @@ private fun TimeLogApp(repository: TimeLogRepository) {
     var showOnboarding by rememberSaveable {
         mutableStateOf(!prefs.getBoolean(KEY_ONBOARDED, false))
     }
-    var arrivalOptions by rememberSaveable { mutableStateOf(false) }
     val currentPage = pagerState.currentPage
     val closeEditor = {
         homeViewModel.closeRecord()
@@ -142,17 +142,6 @@ private fun TimeLogApp(repository: TimeLogRepository) {
 
     LaunchedEffect(Unit) {
         recordViewModel.resumedTarget?.let { homeViewModel.resume(it) }
-    }
-
-    LaunchedEffect(Unit) {
-        recordViewModel.saves.collect { (change, estimate) ->
-            if (snackbarHostState.showSnackbar("已保存", "撤销", duration = SnackbarDuration.Long)
-                == SnackbarResult.ActionPerformed) {
-                val success = runCatching { repository.undo(change) }.getOrDefault(false)
-                if (success) estimate?.let(recordViewModel::restoreEstimate)
-                snackbarHostState.showSnackbar(if (success) "已撤销本次保存" else "记录已变化，无法撤销")
-            }
-        }
     }
 
     LaunchedEffect(editorTarget) {
@@ -172,44 +161,27 @@ private fun TimeLogApp(repository: TimeLogRepository) {
         scope.launch { pagerState.animateScrollToPage(PAGE_TIMELINE) }
     }
 
-    // 删除 / 撤销 / 失败提示统一走 Snackbar。
+    // 新操作替换旧提示。事务版本也能挡住迟到的消息、重复点击和导入前的撤销。
     LaunchedEffect(Unit) {
-        homeViewModel.uiEvents.collect { event ->
-            when (event) {
-                is HomeUiEvent.Adjusted -> launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    val result = snackbarHostState.showSnackbar("已调整时间", "撤销", duration = SnackbarDuration.Long)
-                    if (result == SnackbarResult.ActionPerformed) {
-                        val ok = runCatching { repository.undo(event.change) }.getOrDefault(false)
-                        snackbarHostState.showSnackbar(if (ok) "已撤销调整" else "记录已变化，无法撤销")
-                    }
-                }
-
-                is HomeUiEvent.Deleted -> {
-                    val label = "已删除 " + event.event.categoryPath + " · " +
-                        DateTimeFormat.durationText(
-                            event.event.event.startAt,
-                            event.event.event.endAt,
-                        )
-                    val result = snackbarHostState.showSnackbar(
-                        message = label,
-                        actionLabel = "撤销",
-                        duration = SnackbarDuration.Long,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        homeViewModel.undoDelete(event.event)
-                    }
-                }
-
-                is HomeUiEvent.Restored -> {
-                    snackbarHostState.showSnackbar("已恢复这条记录")
-                }
-
-                is HomeUiEvent.Message -> {
+        val saves = recordViewModel.saves.map { (change, estimate) ->
+            val row = change.after.last()
+            val category = recordViewModel.uiState.value.tree.find(row.categoryId)?.category?.name.orEmpty()
+            HomeUiEvent("已保存 $category · ${DateTimeFormat.rangeText(row.startAt, row.endAt)}", change, estimate)
+        }
+        merge(saves, homeViewModel.uiEvents)
+            .filter { it.change == null || repository.canUndo(it.change) }
+            .collectLatest { event ->
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val change = event.change
+                if (change == null) {
                     snackbarHostState.showSnackbar(event.text)
+                } else if (snackbarHostState.showSnackbar(event.text, "撤销", duration = SnackbarDuration.Long)
+                    == SnackbarResult.ActionPerformed) {
+                    val ok = runCatching { repository.undo(change) }.getOrDefault(false)
+                    if (ok) event.estimate?.let(recordViewModel::restoreEstimate)
+                    snackbarHostState.showSnackbar(if (ok) "已撤销" else "记录已变化，无法撤销")
                 }
             }
-        }
     }
 
     // 编辑器和来源页共用同一个绘制根。加载时保留来源画面，退出时立即重绘原页。
@@ -231,9 +203,11 @@ private fun TimeLogApp(repository: TimeLogRepository) {
                             todayRequest++
                         },
                         onSearch = { searchViewModel.clearFilters(); overlay = OVERLAY_SEARCH },
-                        onArrival = { arrivalOptions = true },
                         onOpenAnnual = { overlay = OVERLAY_ANNUAL },
-                        onOpenBackup = { overlay = OVERLAY_DATA },
+                        onOpenBackup = {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            overlay = OVERLAY_DATA
+                        },
                     )
 
                     HorizontalPager(
@@ -299,12 +273,14 @@ private fun TimeLogApp(repository: TimeLogRepository) {
                                 onCategoryDrilled = statisticsViewModel::drillInto,
                                 onDrillUp = statisticsViewModel::drillUp,
                                 onCrumbSelected = statisticsViewModel::focusAt,
+                                onViewRecords = { window, categoryId ->
+                                    searchViewModel.openStatistics(window, categoryId)
+                                    overlay = OVERLAY_SEARCH
+                                },
                             )
                         }
                     }
-                    BottomTabs(currentPage, { scope.launch { pagerState.animateScrollToPage(it) } }, homeViewModel::openNewRecord) {
-                        buttonBounds = it
-                    }
+                    BottomTabs(currentPage, { scope.launch { pagerState.animateScrollToPage(it) } }, homeViewModel::openNewRecord)
                 }
 
                 if (currentPage == PAGE_TIMELINE) {
@@ -386,7 +362,7 @@ private fun TimeLogApp(repository: TimeLogRepository) {
                 onRange = recordViewModel::changeRange,
                 onDelete = {
                     recordState.eventId?.let { eventId ->
-                        homeViewModel.deleteEvent(eventId)
+                        homeViewModel.requestDelete(eventId)
                         closeEditor()
                     }
                 },
@@ -396,10 +372,6 @@ private fun TimeLogApp(repository: TimeLogRepository) {
         }
     }
 
-    if (!showOnboarding) {
-        DailyArrival(prefs, buttonBounds, arrivalOptions, { arrivalOptions = false },
-            currentPage == PAGE_TIMELINE && overlay == null && editorTarget == null && recordViewModel.resumedTarget == null)
-    }
     if (showOnboarding) {
         OnboardingDialog(
             onDone = {

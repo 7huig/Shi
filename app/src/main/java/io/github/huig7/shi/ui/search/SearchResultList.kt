@@ -29,12 +29,23 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.huig7.shi.data.local.dao.SearchTotals
 import io.github.huig7.shi.domain.model.TimelineEvent
 import io.github.huig7.shi.ui.home.CategoryDot
 import io.github.huig7.shi.util.DateTimeFormat
+import java.time.LocalDate
+
+internal fun searchRangeText(startAt: Long, endAt: Long, currentYear: Int): String {
+    val start = DateTimeFormat.toLocalDateTime(startAt)
+    val end = DateTimeFormat.toLocalDateTime(endAt)
+    fun stamp(date: LocalDate) =
+        (if (date.year == currentYear && start.year == end.year) "" else "${date.year}年") +
+            DateTimeFormat.monthDay(date)
+    val first = stamp(start.toLocalDate()) + "  " + DateTimeFormat.clock(start.toLocalTime())
+    val last = if (start.toLocalDate() == end.toLocalDate()) "" else stamp(end.toLocalDate()) + " "
+    return first + "–" + last + DateTimeFormat.clock(end.toLocalTime())
+}
 
 @Composable
 internal fun SearchResultList(
@@ -51,24 +62,25 @@ internal fun SearchResultList(
         contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
     ) {
         item(key = "count") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "找到 " + totals.count + " 条记录",
+            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 2.dp)) {
+                val clipped = totals.withinMillis != totals.millis
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "找到 ${totals.count} 条记录",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = (if (clipped) "区间内 " else "共 ") + DateTimeFormat.durationText(totals.withinMillis),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (clipped) Text(
+                    text = "部分记录跨出所选日期，整段合计 " + DateTimeFormat.durationText(totals.millis),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "共 " + DateTimeFormat.durationText(
-                        totals.millis,
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -132,10 +144,8 @@ private fun SearchResultRow(
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth()) {
-                    val sameDay = DateTimeFormat.isoDate(event.startAt) == DateTimeFormat.isoDate(event.endAt)
-                    val date = if (sameDay) DateTimeFormat.datePart(event.startAt) + "  " else ""
                     Text(
-                        text = date + DateTimeFormat.rangeText(event.startAt, event.endAt),
+                        text = searchRangeText(event.startAt, event.endAt, LocalDate.now().year),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -160,32 +170,26 @@ private fun SearchResultRow(
 
 /** 把命中的关键词标出来；长备注里一眼能看到匹配位置。 */
 @Composable
-private fun highlightMatches(text: String, query: String): AnnotatedString {
+private fun highlightMatches(text: String, query: String) = highlightMatches(
+    text, query, SpanStyle(
+        color = MaterialTheme.colorScheme.onSurface,
+        background = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+        fontWeight = FontWeight.Medium,
+    ),
+)
+
+// 转小写可能改变 UTF-16 长度（例如 İ）。查找和着色都使用原文坐标。
+internal fun highlightMatches(text: String, query: String, style: SpanStyle): AnnotatedString {
     val needle = query.trim()
     if (needle.isEmpty()) return AnnotatedString(text)
-    val background = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-    val color = MaterialTheme.colorScheme.onSurface
-    val lowerText = text.lowercase()
-    val lowerNeedle = needle.lowercase()
     return buildAnnotatedString {
+        append(text)
         var cursor = 0
         while (cursor < text.length) {
-            val index = lowerText.indexOf(lowerNeedle, cursor)
-            if (index < 0) {
-                append(text.substring(cursor))
-                break
-            }
-            append(text.substring(cursor, index))
-            withStyle(
-                SpanStyle(
-                    color = color,
-                    background = background,
-                    fontWeight = FontWeight.Medium,
-                ),
-            ) {
-                append(text.substring(index, index + needle.length))
-            }
-            cursor = index + needle.length
+            val start = text.indexOf(needle, cursor, ignoreCase = true)
+            if (start < 0) break
+            cursor = start + needle.length
+            addStyle(style, start, cursor)
         }
     }
 }

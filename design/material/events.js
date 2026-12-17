@@ -52,8 +52,6 @@ function go(d,action){
  case 'plan':return plan(d,v||'20')
  case 'more':return menu(d)
  case 'theme':return theme(d)
- case 'arrival':if(d.view!=='home'||d.date!==0){d.date=0;home(d)}return arrival(d)
- case 'sound':d.audio=!d.audio;return menu(d)
  case 'year':case 'page':return year(d,Number(v||0))
  case 'search':d.searchState={value:'',mode:null,custom:[-6,0],date:0};return search(d)
  case 'clockDate':d.picking=v;return dates(d,dayOf(r[v]))
@@ -194,7 +192,7 @@ function bind(d){
   }else if(d.view==='plan')d.plan[name]=+value
  })
  el.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if(d.stop)d.stop();else if(el.querySelector('.picker'))go(d,'cancelDate');else home(d);return}
+  if(e.key==='Escape'){if(el.querySelector('.picker'))go(d,'cancelDate');else home(d);return}
   if(e.target.matches('.donut circle')&&['Enter',' '].includes(e.key)){
    e.preventDefault();go(d,e.target.dataset.go);return
   }
@@ -235,12 +233,11 @@ function bind(d){
  })
 }
 root.querySelectorAll('.shitime').forEach((el,idx)=>{
- const d={idx,el,date:0,mode:idx===2?'week':'day',custom:[-6,0],open:new Set(Object.keys(cats)),audio:false}
+ const d={idx,el,date:0,mode:idx===2?'week':'day',custom:[-6,0],open:new Set(Object.keys(cats))}
  devices.push(d);bind(d);go(d,el.dataset.start)
 })
 root.parentElement.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>{
  const d=devices[0]
- if(b.dataset.demo!=='theme'){d.stop?.();d.date=0}
- if(b.dataset.demo==='arrival')home(d)
+ if(b.dataset.demo!=='theme'){d.date=0}
  go(d,b.dataset.demo)
 })

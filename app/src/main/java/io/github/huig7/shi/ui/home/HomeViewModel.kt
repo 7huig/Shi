@@ -67,12 +67,11 @@ sealed interface EditorTarget {
 }
 
 /** 首页一次性的提示 / 撤销事件；由 MainActivity 用 Snackbar 消费。 */
-sealed interface HomeUiEvent {
-    data class Adjusted(val change: UndoSave) : HomeUiEvent
-    data class Deleted(val event: TimelineEvent) : HomeUiEvent
-    data class Restored(val event: TimelineEvent) : HomeUiEvent
-    data class Message(val text: String) : HomeUiEvent
-}
+data class HomeUiEvent(
+    val text: String,
+    val change: UndoSave? = null,
+    val estimate: io.github.huig7.shi.ui.record.ActivityEstimate? = null,
+)
 
 class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
 
@@ -125,7 +124,7 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
         val (_, today, zone, events) = window
         val timelineDays = if (
             window === cachedWindow &&
-            cachedDays.isNotEmpty()
+            cachedDays.isNotEmpty() && earliest != null
         ) {
             cachedDays.map { day ->
                 if (day.date == today) {
@@ -146,6 +145,7 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
                 today = today,
                 now = now,
                 zone = zone,
+                includeToday = earliest != null || events.isNotEmpty(),
             ).filter { it.date >= window.from }.also {
                 cachedWindow = window
                 cachedDays = it
@@ -188,12 +188,12 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 val change = repository.moveBoundary(pair, time)
-                messages.send(if (change == null) HomeUiEvent.Message("记录已变化，请重新调整")
-                    else HomeUiEvent.Adjusted(change))
+                messages.send(if (change == null) HomeUiEvent("记录已变化，请重新调整")
+                    else HomeUiEvent("已调整时间 · ${DateTimeFormat.time(time)}", change))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                messages.send(HomeUiEvent.Message("调整失败，请重试"))
+                messages.send(HomeUiEvent("调整失败，请重试"))
             }
         }
     }
@@ -218,48 +218,19 @@ class HomeViewModel(private val repository: TimeLogRepository) : ViewModel() {
         transient.update { it.copy(editor = null) }
     }
 
-    /**
-     * 长按删除：直接删除并给出可撤销 Snackbar，不再用确认框打断。
-     * 删除失败时保持原状并提示。
-     */
     fun requestDelete(eventId: Long) {
-        val known = uiState.value.events.firstOrNull { it.event.id == eventId }
         viewModelScope.launch {
             try {
-                val target = known ?: repository.getEvent(eventId)?.let {
-                    TimelineEvent(it, repository.categoryTree.first().pathOf(it.categoryId), 0)
-                } ?: return@launch
-                repository.deleteEvent(eventId)
-                messages.send(HomeUiEvent.Deleted(target))
+                val change = repository.deleteEvent(eventId) ?: return@launch
+                val row = change.before.single()
+                val path = repository.categoryTree.first().pathOf(row.categoryId)
+                messages.send(HomeUiEvent("已删除 $path · ${DateTimeFormat.rangeText(row.startAt, row.endAt)}", change))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                messages.send(HomeUiEvent.Message("删除失败，请重试"))
+                messages.send(HomeUiEvent("删除失败，请重试"))
             }
         }
-    }
-
-    /** 撤销刚才的删除；记录按新 id 重新插入，备注、分类与时间保持不变。 */
-    fun undoDelete(event: TimelineEvent) {
-        viewModelScope.launch {
-            try {
-                if (repository.restoreEvent(event.event)) {
-                    messages.send(HomeUiEvent.Restored(event))
-                } else {
-                    // 分类在删除记录后也被删掉了，没有「未分类」可以兜底。
-                    messages.send(HomeUiEvent.Message("撤销失败：原分类已被删除"))
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                messages.send(HomeUiEvent.Message("撤销失败，记录可能已被修改"))
-            }
-        }
-    }
-
-    /** 编辑页内确认删除后调用；与长按删除共用撤销逻辑。 */
-    fun deleteEvent(eventId: Long) {
-        requestDelete(eventId)
     }
 
     companion object {

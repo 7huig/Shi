@@ -87,7 +87,8 @@ interface EventDao {
     fun matches(keyword: String, ids: List<Long>, all: Boolean, from: Long, until: Long,
                 longest: Boolean, limit: Int): Flow<List<EventEntity>>
 
-    @Query("SELECT COUNT(*) AS count, COALESCE(SUM(endAt - startAt),0) AS millis FROM event " + FILTER)
+    @Query("SELECT COUNT(*) AS count, COALESCE(SUM(endAt - startAt),0) AS millis, " +
+        "COALESCE(SUM(MIN(endAt, :until) - MAX(startAt, :from)),0) AS withinMillis FROM event " + FILTER)
     fun totals(keyword: String, ids: List<Long>, all: Boolean, from: Long, until: Long): Flow<SearchTotals>
 
     companion object {
@@ -97,4 +98,4 @@ interface EventDao {
 }
 
 data class LastEnd(val categoryId: Long, val lastEnd: Long)
-data class SearchTotals(val count: Int = 0, val millis: Long = 0)
+data class SearchTotals(val count: Int = 0, val millis: Long = 0, val withinMillis: Long = 0)

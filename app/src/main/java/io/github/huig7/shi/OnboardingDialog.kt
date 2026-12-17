@@ -1,6 +1,8 @@
 package io.github.huig7.shi
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,15 +27,15 @@ internal fun OnboardingDialog(onDone: () -> Unit) {
         onDismissRequest = onDone,
         title = { Text("欢迎使用时") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     text = "想记的时候，随手记一段。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OnboardingLine("1", "点右下角的加号，可以直接记录，也可以先预估用时。")
-                OnboardingLine("2", "点虚线区域可以补记。长按相邻记录间的时间，拖动调整。")
-                OnboardingLine("3", "点底部的「统计」回顾用时，在「计划」里设置提醒。")
+                OnboardingLine("1", "点加号记录，或先预估用时。")
+                OnboardingLine("2", "点虚线补记。长按两段之间的时间，拖动调整。")
+                OnboardingLine("3", "在「统计」回顾用时，在「计划」设置提醒。")
             }
         },
         confirmButton = {
